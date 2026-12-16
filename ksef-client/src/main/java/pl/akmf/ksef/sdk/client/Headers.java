@@ -17,6 +17,10 @@ public final class Headers {
     public static final String APPLICATION_XML =  "application/xml";
     public static final String BEARER = "Bearer ";
     public static final String X_KSEF_FEATURE = "X-KSeF-Feature";
+    public static final String DEPRECATION = "Deprecation";
+    public static final String SUNSET = "Sunset";
+    public static final String X_MS_META_ACQUISITION_DATE = "x-ms-meta-acquisition-date";
+    public static final String X_MS_META_PERMANENT_STORAGE_DATE = "x-ms-meta-permanent-storage-date";
     public static final String X_MS_META_HASH = "x-ms-meta-hash";
     // Włącza walidację numerów NIP oraz identyfikatorów wewnętrznych podmiotów wskazanych na fakturze - Funkcjonalność dostępna jedynie na środowisku testowym.
     public static final String SUBJECT_IDENTIFIER_VALIDATION = "subject-identifier-validation";

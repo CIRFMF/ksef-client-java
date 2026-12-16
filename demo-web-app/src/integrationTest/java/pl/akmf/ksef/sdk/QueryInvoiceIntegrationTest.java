@@ -6,11 +6,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
-import pl.akmf.ksef.sdk.api.builders.batch.OpenBatchSessionRequestBuilder;
 import pl.akmf.ksef.sdk.api.builders.invoices.InvoiceQueryFiltersBuilder;
 import pl.akmf.ksef.sdk.api.builders.invoices.InvoicesAsyncQueryFiltersBuilder;
-import pl.akmf.ksef.sdk.api.builders.permission.proxy.GrantAuthorizationPermissionsRequestBuilder;
-import pl.akmf.ksef.sdk.api.builders.session.OpenOnlineSessionRequestBuilder;
 import pl.akmf.ksef.sdk.api.builders.session.SendInvoiceOnlineSessionRequestBuilder;
 import pl.akmf.ksef.sdk.client.model.ApiException;
 import pl.akmf.ksef.sdk.client.model.exceptions.BadRequestApiError;
@@ -28,53 +25,44 @@ import pl.akmf.ksef.sdk.client.model.invoice.InvoiceQueryDateType;
 import pl.akmf.ksef.sdk.client.model.invoice.InvoiceQueryFilters;
 import pl.akmf.ksef.sdk.client.model.invoice.InvoiceQuerySubjectType;
 import pl.akmf.ksef.sdk.client.model.invoice.QueryInvoiceMetadataResponse;
-import pl.akmf.ksef.sdk.client.model.permission.OperationResponse;
-import pl.akmf.ksef.sdk.client.model.permission.PermissionStatusInfo;
-import pl.akmf.ksef.sdk.client.model.permission.proxy.GrantAuthorizationPermissionsRequest;
-import pl.akmf.ksef.sdk.client.model.permission.proxy.SubjectIdentifier;
-import pl.akmf.ksef.sdk.client.model.permission.search.InvoicePermissionType;
 import pl.akmf.ksef.sdk.client.model.session.EncryptionData;
 import pl.akmf.ksef.sdk.client.model.session.EncryptionInfo;
 import pl.akmf.ksef.sdk.client.model.session.FileMetadata;
-import pl.akmf.ksef.sdk.client.model.session.FormCode;
 import pl.akmf.ksef.sdk.client.model.session.SchemaVersion;
-import pl.akmf.ksef.sdk.client.model.session.SessionInvoiceStatusResponse;
 import pl.akmf.ksef.sdk.client.model.session.SessionInvoicesResponse;
 import pl.akmf.ksef.sdk.client.model.session.SessionStatusResponse;
 import pl.akmf.ksef.sdk.client.model.session.SessionValue;
 import pl.akmf.ksef.sdk.client.model.session.SystemCode;
-import pl.akmf.ksef.sdk.client.model.session.batch.BatchPartSendingInfo;
 import pl.akmf.ksef.sdk.client.model.session.batch.CompressionType;
-import pl.akmf.ksef.sdk.client.model.session.batch.OpenBatchSessionRequest;
-import pl.akmf.ksef.sdk.client.model.session.batch.OpenBatchSessionResponse;
-import pl.akmf.ksef.sdk.client.model.session.online.OpenOnlineSessionRequest;
-import pl.akmf.ksef.sdk.client.model.session.online.OpenOnlineSessionResponse;
 import pl.akmf.ksef.sdk.client.model.session.online.SendInvoiceOnlineSessionRequest;
 import pl.akmf.ksef.sdk.client.model.session.online.SendInvoiceResponse;
-import pl.akmf.ksef.sdk.client.model.testdata.TestDataAttachmentRequest;
 import pl.akmf.ksef.sdk.client.model.util.SortOrder;
-import pl.akmf.ksef.sdk.client.peppol.PeppolProvider;
-import pl.akmf.ksef.sdk.client.peppol.PeppolProvidersListResponse;
 import pl.akmf.ksef.sdk.configuration.BaseIntegrationTest;
 import pl.akmf.ksef.sdk.system.FilesUtil;
 import pl.akmf.ksef.sdk.util.IdentifierGeneratorUtils;
+import pl.akmf.ksef.sdk.utls.BatchTestUtils;
+import pl.akmf.ksef.sdk.utls.InvoiceTestUtils;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
-import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.UUID;
 import java.util.stream.Stream;
 
 import static java.util.concurrent.TimeUnit.SECONDS;
 import static org.awaitility.Awaitility.await;
 import static org.junit.Assert.assertThrows;
+import static pl.akmf.ksef.sdk.utls.InvoiceTestUtils.isInvoiceFetched;
+import static pl.akmf.ksef.sdk.utls.PeppolTestUtils.checkPeppolProviderList;
+import static pl.akmf.ksef.sdk.utls.PeppolTestUtils.grantAttachmentCredential;
+import static pl.akmf.ksef.sdk.utls.PeppolTestUtils.grantPefInvoicingToProvider;
+import static pl.akmf.ksef.sdk.utls.SessionTestUtils.openOnlineSession;
+import static pl.akmf.ksef.sdk.utls.SessionTestUtils.waitForStoringInvoice;
 
 class QueryInvoiceIntegrationTest extends BaseIntegrationTest {
 
@@ -91,7 +79,7 @@ class QueryInvoiceIntegrationTest extends BaseIntegrationTest {
 
         EncryptionData encryptionData = cryptographyService.getEncryptionData();
 
-        String sessionReferenceNumber = openOnlineSession(encryptionData, SystemCode.FA_3, SchemaVersion.VERSION_1_0E, SessionValue.FA, accessToken);
+        String sessionReferenceNumber = openOnlineSession(ksefClient, encryptionData, SystemCode.FA_3, SchemaVersion.VERSION_1_0E, SessionValue.FA, accessToken);
 
         String invoiceReferenceNumber = sendInvoiceOnlineSession(contextNip, sessionReferenceNumber, encryptionData, XML_INVOICES_SAMPLE_INVOICE_TEMPLATE_V_3_XML, accessToken);
 
@@ -103,7 +91,7 @@ class QueryInvoiceIntegrationTest extends BaseIntegrationTest {
         await().pollDelay(Duration.ZERO)
                 .atMost(50, SECONDS)
                 .pollInterval(5, SECONDS)
-                .until(() -> waitForStoringInvoice(sessionReferenceNumber, invoiceReferenceNumber, accessToken));
+                .until(() -> waitForStoringInvoice(ksefClient, sessionReferenceNumber, invoiceReferenceNumber, accessToken));
 
         throwWhileSendingInvoiceMetadataRequestWithWrongPageSize(accessToken);
 
@@ -122,7 +110,7 @@ class QueryInvoiceIntegrationTest extends BaseIntegrationTest {
 
         EncryptionData encryptionData = cryptographyService.getEncryptionData();
         String sessionReferenceNumber = openBatchSessionAndSendInvoicesParts(contextNip, accessToken, DEFAULT_INVOICES_COUNT, DEFAULT_NUMBER_OF_PARTS, encryptionData, CompressionType.TarGz);
-        closeBatchSession(sessionReferenceNumber, accessToken);
+        ksefClient.closeBatchSession(sessionReferenceNumber, accessToken);
         getBatchSessionStatus(sessionReferenceNumber, accessToken, 200, DEFAULT_INVOICES_COUNT, DEFAULT_INVOICES_COUNT, 0);
 
         await().pollDelay(Duration.ZERO)
@@ -145,7 +133,7 @@ class QueryInvoiceIntegrationTest extends BaseIntegrationTest {
 
         EncryptionData encryptionData = cryptographyService.getEncryptionData();
 
-        String sessionReferenceNumber = openOnlineSession(encryptionData, SystemCode.FA_3, SchemaVersion.VERSION_1_0E, SessionValue.FA, accessToken);
+        String sessionReferenceNumber = openOnlineSession(ksefClient, encryptionData, SystemCode.FA_3, SchemaVersion.VERSION_1_0E, SessionValue.FA, accessToken);
 
         String invoiceReferenceNumber = sendInvoiceOnlineSession(contextNip, sessionReferenceNumber, encryptionData, XML_INVOICES_SAMPLE_INVOICE_TEMPLATE_V_3_XML, accessToken);
 
@@ -157,7 +145,7 @@ class QueryInvoiceIntegrationTest extends BaseIntegrationTest {
         await().pollDelay(Duration.ZERO)
                 .atMost(50, SECONDS)
                 .pollInterval(5, SECONDS)
-                .until(() -> waitForStoringInvoice(sessionReferenceNumber, invoiceReferenceNumber, accessToken));
+                .until(() -> waitForStoringInvoice(ksefClient, sessionReferenceNumber, invoiceReferenceNumber, accessToken));
 
         getInvoiceMetadata(accessToken);
 
@@ -195,27 +183,27 @@ class QueryInvoiceIntegrationTest extends BaseIntegrationTest {
         String accessToken = authWithCustomNip(contextNip, contextNip).accessToken();
         String accessTokenForPefProvider = authAsPeppolProvider(peppolId).accessToken();
 
-        checkPeppolProviderList(peppolId);
-        grantPefInvoicingToProvider(peppolId, accessToken);
-        grantAttachmentCredential(contextNip);
+        checkPeppolProviderList(ksefClient, peppolId);
+        grantPefInvoicingToProvider(ksefClient, peppolId, accessToken);
+        grantAttachmentCredential(ksefClient, contextNip);
 
         EncryptionData encryptionData = cryptographyService.getEncryptionData();
         EncryptionData encryptionDataOnline = cryptographyService.getEncryptionData();
 
         // fv pef z zalacznikiem
-        String pefSessionReferenceNumber = openOnlineSession(encryptionData, SystemCode.PEF_3, SchemaVersion.VERSION_2_1, SessionValue.FA_PEF,
+        String pefSessionReferenceNumber = openOnlineSession(ksefClient, encryptionData, SystemCode.PEF_3, SchemaVersion.VERSION_2_1, SessionValue.FA_PEF,
                 accessTokenForPefProvider);
         String pefInvoiceReferenceNumber = sendPefInvoice(pefSessionReferenceNumber, encryptionData, contextNip, XML_INVOICES_SAMPLE_INVOICE_TEMPLATE_PEF_ATTACHMENT_XML,
                 accessTokenForPefProvider);
         // zwykla fv bez zalacznika
-        String sessionReferenceNumber = openOnlineSession(encryptionDataOnline, SystemCode.FA_3, SchemaVersion.VERSION_1_0E, SessionValue.FA,
+        String sessionReferenceNumber = openOnlineSession(ksefClient, encryptionDataOnline, SystemCode.FA_3, SchemaVersion.VERSION_1_0E, SessionValue.FA,
                 accessToken);
         String invoiceReferenceNumber = sendInvoiceOnlineSession(contextNip, sessionReferenceNumber, encryptionDataOnline, XML_INVOICES_SAMPLE_INVOICE_TEMPLATE_V_3_XML, accessToken);
 
         SessionInvoicesResponse failedInvoicesOnline = ksefClient.getSessionFailedInvoices(sessionReferenceNumber, null, 10, accessToken);
         SessionInvoicesResponse failedInvoicesPef = ksefClient.getSessionFailedInvoices(pefSessionReferenceNumber, null, 10, accessTokenForPefProvider);
-        Assertions.assertNull(failedInvoicesOnline.getInvoices());
-        Assertions.assertNull(failedInvoicesPef.getInvoices());
+        Assertions.assertTrue(failedInvoicesOnline.getInvoices().isEmpty());
+        Assertions.assertTrue(failedInvoicesPef.getInvoices().isEmpty());
 
         // oczekiwanie az obie fv sie przetworza i zapisza
         await().pollDelay(Duration.ZERO)
@@ -229,11 +217,11 @@ class QueryInvoiceIntegrationTest extends BaseIntegrationTest {
         await().pollDelay(Duration.ZERO)
                 .atMost(50, SECONDS)
                 .pollInterval(5, SECONDS)
-                .until(() -> waitForStoringInvoice(pefSessionReferenceNumber, pefInvoiceReferenceNumber, accessTokenForPefProvider));
+                .until(() -> waitForStoringInvoice(ksefClient, pefSessionReferenceNumber, pefInvoiceReferenceNumber, accessTokenForPefProvider));
         await().pollDelay(Duration.ZERO)
                 .atMost(50, SECONDS)
                 .pollInterval(5, SECONDS)
-                .until(() -> waitForStoringInvoice(sessionReferenceNumber, invoiceReferenceNumber, accessToken));
+                .until(() -> waitForStoringInvoice(ksefClient, sessionReferenceNumber, invoiceReferenceNumber, accessToken));
 
         QueryInvoiceMetadataResponse invoiceMetadata = getInvoiceMetadata(expectedInvoiceSize, filterWithHasAttachment, accessToken);
         if (expectedInvoiceSize == 1) {
@@ -309,61 +297,10 @@ class QueryInvoiceIntegrationTest extends BaseIntegrationTest {
         return false;
     }
 
-    private boolean waitForStoringInvoice(String sessionReferenceNumber, String invoiceReferenceNumber, String accessToken) {
-        try {
-            SessionInvoiceStatusResponse statusResponse = ksefClient.getSessionInvoiceStatus(sessionReferenceNumber, invoiceReferenceNumber, accessToken);
-            return Objects.nonNull(statusResponse.getPermanentStorageDate());
-        } catch (Exception e) {
-            Assertions.fail(e.getMessage());
-        }
-        return false;
-    }
-
-    private String openOnlineSession(EncryptionData encryptionData, SystemCode systemCode,
-                                     SchemaVersion schemaVersion,
-                                     SessionValue value,
-                                     String accessToken) throws ApiException {
-        OpenOnlineSessionRequest request = new OpenOnlineSessionRequestBuilder()
-                .withFormCode(new FormCode(systemCode, schemaVersion, value))
-                .withEncryptionInfo(encryptionData.encryptionInfo())
-                .build();
-
-        OpenOnlineSessionResponse openOnlineSessionResponse = ksefClient.openOnlineSession(request, accessToken);
-        Assertions.assertNotNull(openOnlineSessionResponse);
-        Assertions.assertNotNull(openOnlineSessionResponse.getReferenceNumber());
-        return openOnlineSessionResponse.getReferenceNumber();
-    }
-
     private String sendInvoiceOnlineSession(String nip, String sessionReferenceNumber, EncryptionData encryptionData,
                                             String path, String accessToken) throws IOException, ApiException {
-        String invoiceTemplate = new String(readBytesFromPath(path), StandardCharsets.UTF_8)
-                .replace("#nip#", nip)
-                .replace("#invoicing_date#",
-                        LocalDate.of(2025, 9, 15).format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd")))
-                .replace("#invoice_number#", UUID.randomUUID().toString());
-
-        byte[] invoice = invoiceTemplate.getBytes(StandardCharsets.UTF_8);
-
-        byte[] encryptedInvoice = cryptographyService.encryptBytesWithAES256(invoice,
-                encryptionData.cipherKey(),
-                encryptionData.cipherIv());
-
-        FileMetadata invoiceMetadata = cryptographyService.getMetaData(invoice);
-        FileMetadata encryptedInvoiceMetadata = cryptographyService.getMetaData(encryptedInvoice);
-
-        SendInvoiceOnlineSessionRequest sendInvoiceOnlineSessionRequest = new SendInvoiceOnlineSessionRequestBuilder()
-                .withInvoiceHash(invoiceMetadata.getHashSHA())
-                .withInvoiceSize(invoiceMetadata.getFileSize())
-                .withEncryptedInvoiceHash(encryptedInvoiceMetadata.getHashSHA())
-                .withEncryptedInvoiceSize(encryptedInvoiceMetadata.getFileSize())
-                .withEncryptedInvoiceContent(Base64.getEncoder().encodeToString(encryptedInvoice))
-                .build();
-
-        SendInvoiceResponse sendInvoiceResponse = ksefClient.onlineSessionSendInvoice(sessionReferenceNumber, sendInvoiceOnlineSessionRequest, accessToken);
-        Assertions.assertNotNull(sendInvoiceResponse);
-        Assertions.assertNotNull(sendInvoiceResponse.getReferenceNumber());
-
-        return sendInvoiceResponse.getReferenceNumber();
+        String invoice = InvoiceTestUtils.loadInvoiceTemplate(path, LocalDate.of(2025, 9, 15), Map.of("#nip#", nip));
+        return InvoiceTestUtils.sendInvoiceOnlineSession(ksefClient, cryptographyService, sessionReferenceNumber, encryptionData, invoice, accessToken).referenceNumber();
     }
 
     private InvoiceExportStatus initExportAndFetchInvoiceExportStatus(String accessToken, EncryptionData encryptionData) throws ApiException {
@@ -396,16 +333,9 @@ class QueryInvoiceIntegrationTest extends BaseIntegrationTest {
         await().pollDelay(Duration.ZERO)
                 .atMost(45, SECONDS)
                 .pollInterval(1, SECONDS)
-                .until(() -> isInvoiceFetched(response.getReferenceNumber(), accessToken));
+                .until(() -> isInvoiceFetched(ksefClient, response.getReferenceNumber(), accessToken));
 
         return ksefClient.checkStatusAsyncQueryInvoice(response.getReferenceNumber(), accessToken);
-    }
-
-    private Boolean isInvoiceFetched(String referenceNumber, String accessToken) throws ApiException {
-        InvoiceExportStatus response = ksefClient.checkStatusAsyncQueryInvoice(referenceNumber, accessToken);
-
-        Assertions.assertNotNull(response);
-        return response.getStatus().getCode().equals(200);
     }
 
     private DownloadResults downloadAndProcessPackage(InvoiceExportStatus invoiceExportStatus, EncryptionData encryptionData) throws IOException {
@@ -453,61 +383,6 @@ class QueryInvoiceIntegrationTest extends BaseIntegrationTest {
         }
     }
 
-    private void checkPeppolProviderList(String peppolProvider) throws ApiException {
-        int pageSize = 100;
-        int pageOffset = 0;
-
-        while (true) {
-            PeppolProvidersListResponse response = ksefClient.getPeppolProvidersList(pageOffset, pageSize);
-
-            Assertions.assertNotNull(response);
-            Assertions.assertFalse(response.getPeppolProviders().isEmpty());
-
-            List<String> peppolIds = response.getPeppolProviders()
-                    .stream()
-                    .map(PeppolProvider::getId)
-                    .toList();
-
-            if (peppolIds.contains(peppolProvider)) {
-                break;
-            }
-
-            pageOffset += 1;
-        }
-    }
-
-    private void grantPefInvoicingToProvider(String peppolProvider, String accessToken) throws ApiException {
-        GrantAuthorizationPermissionsRequest.PermissionsAuthorizationSubjectDetails subjectDetails =
-                new GrantAuthorizationPermissionsRequest.PermissionsAuthorizationSubjectDetails();
-        subjectDetails.setFullName("fullName");
-        GrantAuthorizationPermissionsRequest request = new GrantAuthorizationPermissionsRequestBuilder()
-                .withSubjectIdentifier(new SubjectIdentifier(SubjectIdentifier.IdentifierType.PEPPOL_ID, peppolProvider))
-                .withPermission(InvoicePermissionType.PEF_INVOICING)
-                .withDescription("pef grant")
-                .withSubjectDetails(subjectDetails)
-                .build();
-
-        OperationResponse response = ksefClient.grantsPermissionsProxyEntity(request, accessToken);
-        Assertions.assertNotNull(response);
-
-        await().pollDelay(Duration.ZERO)
-                .atMost(10, SECONDS)
-                .pollInterval(5, SECONDS)
-                .until(() -> isPermissionStatusReady(response.getReferenceNumber(), accessToken));
-    }
-
-    private Boolean isPermissionStatusReady(String grantReferenceNumber, String accessToken) throws ApiException {
-        PermissionStatusInfo status = ksefClient.permissionOperationStatus(grantReferenceNumber, accessToken);
-        return status != null && status.getStatus().getCode() == 200;
-    }
-
-    private void grantAttachmentCredential(String contextNip) throws ApiException {
-        TestDataAttachmentRequest testDataAttachmentRequest = new TestDataAttachmentRequest();
-        testDataAttachmentRequest.setNip(contextNip);
-
-        ksefClient.addAttachmentPermissionTest(testDataAttachmentRequest);
-    }
-
     private String sendPefInvoice(String sessionReferenceNumber, EncryptionData encryptionData,
                                   String contextNip, String path, String accessToken) throws IOException, ApiException {
         String buyerNip = IdentifierGeneratorUtils.generateRandomNIP();
@@ -552,93 +427,15 @@ class QueryInvoiceIntegrationTest extends BaseIntegrationTest {
 
         Map<String, byte[]> invoicesInMemory = FilesUtil.generateInvoicesInMemory(invoicesCount, context, invoice);
 
-        byte[] packedFilesBytes;
-        if (compressionType == null || compressionType == CompressionType.Zip) {
-            byte[] zipBytes = FilesUtil.createZip(invoicesInMemory);
-            packedFilesBytes = zipBytes;
-        } else {
-            byte[] tarGzBytes = FilesUtil.createTarGz(invoicesInMemory);
-            packedFilesBytes = tarGzBytes;
-        }
-
-        // get ZIP metadata (before crypto)
-        FileMetadata packedFilesMetadata = cryptographyService.getMetaData(packedFilesBytes);
-
-        List<byte[]> packedFilesParts = FilesUtil.splitZip(partsCount, packedFilesBytes);
-
-        // Encrypt zip parts
-        List<BatchPartSendingInfo> encryptedPackedFilesParts = encryptZipParts(packedFilesParts, encryptionData.cipherKey(), encryptionData.cipherIv());
-
-        // Build request
-        OpenBatchSessionRequest request = buildOpenBatchSessionRequest(packedFilesMetadata, encryptedPackedFilesParts, encryptionData, compressionType);
-
-        OpenBatchSessionResponse response = ksefClient.openBatchSession(request, accessToken);
-        Assertions.assertNotNull(response.getReferenceNumber());
-
-        ksefClient.sendBatchParts(response, encryptedPackedFilesParts);
-
-        return response.getReferenceNumber();
+        return BatchTestUtils.openBatchSessionAndSendParts(ksefClient, cryptographyService, SystemCode.FA_2, invoicesInMemory, partsCount,
+                compressionType, encryptionData, accessToken);
     }
-
-    private List<BatchPartSendingInfo> encryptZipParts(List<byte[]> packedFilesParts, byte[] cipherKey, byte[] cipherIv) {
-        List<BatchPartSendingInfo> encryptedPackedFilesParts = new ArrayList<>();
-        for (int i = 0; i < packedFilesParts.size(); i++) {
-            byte[] encryptedPackedFilesPart = cryptographyService.encryptBytesWithAES256(
-                    packedFilesParts.get(i),
-                    cipherKey,
-                    cipherIv
-            );
-            FileMetadata packedFilesPartMetadata = cryptographyService.getMetaData(encryptedPackedFilesPart);
-            encryptedPackedFilesParts.add(new BatchPartSendingInfo(encryptedPackedFilesPart, packedFilesPartMetadata, (i + 1)));
-        }
-        return encryptedPackedFilesParts;
-    }
-
-    private OpenBatchSessionRequest buildOpenBatchSessionRequest(FileMetadata packedFilesMetadata, List<BatchPartSendingInfo> encryptedZipParts, EncryptionData encryptionData, CompressionType compressionType) {
-        OpenBatchSessionRequestBuilder builder = OpenBatchSessionRequestBuilder.create()
-                .withFormCode(SystemCode.FA_2, SchemaVersion.VERSION_1_0E, SessionValue.FA)
-                .withOfflineMode(false)
-                .withBatchFile(packedFilesMetadata.getFileSize(), packedFilesMetadata.getHashSHA(), compressionType);
-
-        for (int i = 0; i < encryptedZipParts.size(); i++) {
-            BatchPartSendingInfo part = encryptedZipParts.get(i);
-            builder = builder.addBatchFilePart(i + 1,
-                    part.getMetadata().getFileSize(), part.getMetadata().getHashSHA());
-        }
-
-        return builder.endBatchFile()
-                .withEncryption(
-                        encryptionData.encryptionInfo().getEncryptedSymmetricKey(),
-                        encryptionData.encryptionInfo().getInitializationVector(),
-                        encryptionData.encryptionInfo().getPublicKeyId()
-                )
-                .build();
-    }
-
-    private void closeBatchSession(String referenceNumber, String accessToken) throws ApiException {
-        ksefClient.closeBatchSession(referenceNumber, accessToken);
-    }
-
 
     private SessionStatusResponse getBatchSessionStatus(String referenceNumber, String accessToken, int expectedStatusCode,
                                                         Integer expectedInvoiceCount, Integer expectedSuccessfulInvoiceCount,
                                                         Integer expectedFailedInvoicesCount) throws ApiException {
-        await().pollDelay(Duration.ZERO)
-                .atMost(30, SECONDS)
-                .pollInterval(2, SECONDS)
-                .until(() -> {
-                    SessionStatusResponse response = ksefClient.getSessionStatus(referenceNumber, accessToken);
-                    return response.getStatus().getCode() == expectedStatusCode;
-                });
-
-        SessionStatusResponse response = ksefClient.getSessionStatus(referenceNumber, accessToken);
-
-        Assertions.assertNotNull(response);
-        Assertions.assertEquals(expectedInvoiceCount, response.getInvoiceCount());
-        Assertions.assertEquals(expectedSuccessfulInvoiceCount, response.getSuccessfulInvoiceCount());
-        Assertions.assertEquals(expectedFailedInvoicesCount, response.getFailedInvoiceCount());
-
-        return response;
+        return BatchTestUtils.waitForBatchSessionStatus(ksefClient, referenceNumber, accessToken, expectedStatusCode,
+                expectedInvoiceCount, expectedSuccessfulInvoiceCount, expectedFailedInvoicesCount, 30);
     }
 
     class DownloadResults {

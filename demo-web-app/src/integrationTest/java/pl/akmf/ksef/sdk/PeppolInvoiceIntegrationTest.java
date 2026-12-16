@@ -3,31 +3,16 @@ package pl.akmf.ksef.sdk;
 import jakarta.xml.bind.JAXBException;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
-import pl.akmf.ksef.sdk.api.builders.permission.proxy.GrantAuthorizationPermissionsRequestBuilder;
-import pl.akmf.ksef.sdk.api.builders.session.OpenOnlineSessionRequestBuilder;
 import pl.akmf.ksef.sdk.api.builders.session.SendInvoiceOnlineSessionRequestBuilder;
 import pl.akmf.ksef.sdk.client.model.ApiException;
-import pl.akmf.ksef.sdk.client.model.permission.OperationResponse;
-import pl.akmf.ksef.sdk.client.model.permission.PermissionStatusInfo;
-import pl.akmf.ksef.sdk.client.model.permission.proxy.GrantAuthorizationPermissionsRequest;
-import pl.akmf.ksef.sdk.client.model.permission.proxy.SubjectIdentifier;
-import pl.akmf.ksef.sdk.client.model.permission.search.InvoicePermissionType;
 import pl.akmf.ksef.sdk.client.model.session.EncryptionData;
 import pl.akmf.ksef.sdk.client.model.session.FileMetadata;
-import pl.akmf.ksef.sdk.client.model.session.FormCode;
 import pl.akmf.ksef.sdk.client.model.session.SchemaVersion;
 import pl.akmf.ksef.sdk.client.model.session.SessionInvoiceStatusResponse;
-import pl.akmf.ksef.sdk.client.model.session.SessionInvoicesResponse;
-import pl.akmf.ksef.sdk.client.model.session.SessionStatusResponse;
 import pl.akmf.ksef.sdk.client.model.session.SessionValue;
 import pl.akmf.ksef.sdk.client.model.session.SystemCode;
-import pl.akmf.ksef.sdk.client.model.session.online.OpenOnlineSessionRequest;
-import pl.akmf.ksef.sdk.client.model.session.online.OpenOnlineSessionResponse;
 import pl.akmf.ksef.sdk.client.model.session.online.SendInvoiceOnlineSessionRequest;
 import pl.akmf.ksef.sdk.client.model.session.online.SendInvoiceResponse;
-import pl.akmf.ksef.sdk.client.model.testdata.TestDataAttachmentRequest;
-import pl.akmf.ksef.sdk.client.peppol.PeppolProvider;
-import pl.akmf.ksef.sdk.client.peppol.PeppolProvidersListResponse;
 import pl.akmf.ksef.sdk.configuration.BaseIntegrationTest;
 import pl.akmf.ksef.sdk.util.IdentifierGeneratorUtils;
 
@@ -36,11 +21,17 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.util.Base64;
-import java.util.List;
 import java.util.UUID;
 
 import static java.util.concurrent.TimeUnit.SECONDS;
 import static org.awaitility.Awaitility.await;
+import static pl.akmf.ksef.sdk.utls.PeppolTestUtils.checkPeppolProviderList;
+import static pl.akmf.ksef.sdk.utls.PeppolTestUtils.grantAttachmentCredential;
+import static pl.akmf.ksef.sdk.utls.PeppolTestUtils.grantPefInvoicingToProvider;
+import static pl.akmf.ksef.sdk.utls.SessionTestUtils.getOnlineSessionDocuments;
+import static pl.akmf.ksef.sdk.utls.SessionTestUtils.getOnlineSessionInvoiceUpo;
+import static pl.akmf.ksef.sdk.utls.SessionTestUtils.isInvoicesInSessionProcessedIgnoringErrors;
+import static pl.akmf.ksef.sdk.utls.SessionTestUtils.openOnlineSession;
 
 class PeppolInvoiceIntegrationTest extends BaseIntegrationTest {
 
@@ -57,14 +48,14 @@ class PeppolInvoiceIntegrationTest extends BaseIntegrationTest {
         String accessTokenForPefProvider = authAsPeppolProvider(peppolId).accessToken();
 
         //2: check if peppol has been registered
-        checkPeppolProviderList(peppolId);
+        checkPeppolProviderList(ksefClient, peppolId);
 
         //3: grant credentials to peppolProvider
-        grantPefInvoicingToProvider(peppolId, accessToken);
+        grantPefInvoicingToProvider(ksefClient, peppolId, accessToken);
 
         //4: open pef session
         encryptionData = cryptographyService.getEncryptionData();
-        String sessionReferenceNumber = openOnlineSession(encryptionData, SystemCode.PEF_3, SchemaVersion.VERSION_2_1,
+        String sessionReferenceNumber = openOnlineSession(ksefClient, encryptionData, SystemCode.PEF_3, SchemaVersion.VERSION_2_1,
                 SessionValue.FA_PEF, accessTokenForPefProvider);
 
         //5: send pef invoice
@@ -74,14 +65,14 @@ class PeppolInvoiceIntegrationTest extends BaseIntegrationTest {
         await().pollDelay(Duration.ZERO)
                 .atMost(30, SECONDS)
                 .pollInterval(5, SECONDS)
-                .until(() -> isInvoicesInSessionProcessed(sessionReferenceNumber, accessTokenForPefProvider));
+                .until(() -> isInvoicesInSessionProcessedIgnoringErrors(ksefClient, sessionReferenceNumber, accessTokenForPefProvider));
 
         //7: close session
-        closeSession(sessionReferenceNumber, accessTokenForPefProvider);
+        ksefClient.closeOnlineSession(sessionReferenceNumber, accessTokenForPefProvider);
 
         //8: Get UPO
-        SessionInvoiceStatusResponse sessionInvoice = getOnlineSessionDocuments(sessionReferenceNumber, accessTokenForPefProvider);
-        getOnlineSessionInvoiceUpo(sessionReferenceNumber, sessionInvoice.getKsefNumber(), accessTokenForPefProvider);
+        SessionInvoiceStatusResponse sessionInvoice = getOnlineSessionDocuments(ksefClient, sessionReferenceNumber, accessTokenForPefProvider);
+        getOnlineSessionInvoiceUpo(ksefClient, sessionReferenceNumber, sessionInvoice.getKsefNumber(), accessTokenForPefProvider);
     }
 
     @Test
@@ -95,17 +86,17 @@ class PeppolInvoiceIntegrationTest extends BaseIntegrationTest {
         String accessTokenForPefProvider = authAsPeppolProvider(peppolId).accessToken();
 
         //2: check if peppol has been registered
-        checkPeppolProviderList(peppolId);
+        checkPeppolProviderList(ksefClient, peppolId);
 
         //3: grant credentials to peppolProvider
-        grantPefInvoicingToProvider(peppolId, accessToken);
+        grantPefInvoicingToProvider(ksefClient, peppolId, accessToken);
 
         //4: and invoice attachmentCredentials
-        grantAttachmentCredential(contextNip);
+        grantAttachmentCredential(ksefClient, contextNip);
 
         //4: open pef session \
         encryptionData = cryptographyService.getEncryptionData();
-        String sessionReferenceNumber = openOnlineSession(encryptionData, SystemCode.PEF_3, SchemaVersion.VERSION_2_1, SessionValue.FA_PEF, accessTokenForPefProvider);
+        String sessionReferenceNumber = openOnlineSession(ksefClient, encryptionData, SystemCode.PEF_3, SchemaVersion.VERSION_2_1, SessionValue.FA_PEF, accessTokenForPefProvider);
 
         //5: send pef invoice
         sendPefInvoice(sessionReferenceNumber, encryptionData, contextNip, "/xml/invoices/sample/invoice_template_pef_attachment.xml", accessTokenForPefProvider);
@@ -115,17 +106,17 @@ class PeppolInvoiceIntegrationTest extends BaseIntegrationTest {
         await().pollDelay(Duration.ZERO)
                 .atMost(30, SECONDS)
                 .pollInterval(5, SECONDS)
-                .until(() -> isInvoicesInSessionProcessed(sessionReferenceNumber, accessTokenForPefProvider));
+                .until(() -> isInvoicesInSessionProcessedIgnoringErrors(ksefClient, sessionReferenceNumber, accessTokenForPefProvider));
 
         //7: close session
-        closeSession(sessionReferenceNumber, accessTokenForPefProvider);
+        ksefClient.closeOnlineSession(sessionReferenceNumber, accessTokenForPefProvider);
 
         //8: Get UPO
-        SessionInvoiceStatusResponse sessionInvoice = getOnlineSessionDocuments(sessionReferenceNumber, accessTokenForPefProvider);
-        getOnlineSessionInvoiceUpo(sessionReferenceNumber, sessionInvoice.getKsefNumber(), accessTokenForPefProvider);
+        SessionInvoiceStatusResponse sessionInvoice = getOnlineSessionDocuments(ksefClient, sessionReferenceNumber, accessTokenForPefProvider);
+        getOnlineSessionInvoiceUpo(ksefClient, sessionReferenceNumber, sessionInvoice.getKsefNumber(), accessTokenForPefProvider);
 
         //9:Open new session to sent correction
-        String correctionSessionReferenceNumber = openOnlineSession(encryptionData, SystemCode.KOR_PEF_3, SchemaVersion.VERSION_2_1, SessionValue.FA_PEF, accessTokenForPefProvider);
+        String correctionSessionReferenceNumber = openOnlineSession(ksefClient, encryptionData, SystemCode.KOR_PEF_3, SchemaVersion.VERSION_2_1, SessionValue.FA_PEF, accessTokenForPefProvider);
 
         //10: Send pef correction
         sendPefInvoice(correctionSessionReferenceNumber, encryptionData, contextNip, "/xml/invoices/sample/invoice_template_pef_correction.xml", sessionInvoice.getKsefNumber(), accessTokenForPefProvider);
@@ -134,104 +125,16 @@ class PeppolInvoiceIntegrationTest extends BaseIntegrationTest {
         await().pollDelay(Duration.ZERO)
                 .atMost(30, SECONDS)
                 .pollInterval(5, SECONDS)
-                .until(() -> isInvoicesInSessionProcessed(correctionSessionReferenceNumber, accessTokenForPefProvider));
+                .until(() -> isInvoicesInSessionProcessedIgnoringErrors(ksefClient, correctionSessionReferenceNumber, accessTokenForPefProvider));
 
         //11: close correction session
-        closeSession(correctionSessionReferenceNumber, accessTokenForPefProvider);
+        ksefClient.closeOnlineSession(correctionSessionReferenceNumber, accessTokenForPefProvider);
 
         //12: get correction upo
-        SessionInvoiceStatusResponse correction = getOnlineSessionDocuments(correctionSessionReferenceNumber, accessTokenForPefProvider);
-        getOnlineSessionInvoiceUpo(correctionSessionReferenceNumber, correction.getKsefNumber(), accessTokenForPefProvider);
+        SessionInvoiceStatusResponse correction = getOnlineSessionDocuments(ksefClient, correctionSessionReferenceNumber, accessTokenForPefProvider);
+        getOnlineSessionInvoiceUpo(ksefClient, correctionSessionReferenceNumber, correction.getKsefNumber(), accessTokenForPefProvider);
     }
 
-    private void grantAttachmentCredential(String contextNip) throws ApiException {
-        TestDataAttachmentRequest testDataAttachmentRequest = new TestDataAttachmentRequest();
-        testDataAttachmentRequest.setNip(contextNip);
-
-        ksefClient.addAttachmentPermissionTest(testDataAttachmentRequest);
-    }
-
-    private void checkPeppolProviderList(String peppolProvider) throws ApiException {
-        int pageSize = 100;
-        int pageOffset = 0;
-
-        while (true) {
-            PeppolProvidersListResponse response = ksefClient.getPeppolProvidersList(pageOffset, pageSize);
-
-            Assertions.assertNotNull(response);
-            Assertions.assertFalse(response.getPeppolProviders().isEmpty());
-
-            List<String> peppolIds = response.getPeppolProviders()
-                    .stream()
-                    .map(PeppolProvider::getId)
-                    .toList();
-
-            if (peppolIds.contains(peppolProvider)) {
-                break;
-            }
-
-            pageOffset += 1;
-        }
-    }
-
-    private void closeSession(String sessionReferenceNumber, String accessToken) throws ApiException {
-        ksefClient.closeOnlineSession(sessionReferenceNumber, accessToken);
-    }
-
-    private void getOnlineSessionInvoiceUpo(String sessionReferenceNumber, String ksefNumber, String accessToken) throws ApiException {
-        byte[] upoResponse = ksefClient.getSessionInvoiceUpoByKsefNumber(sessionReferenceNumber, ksefNumber, accessToken);
-
-        Assertions.assertNotNull(upoResponse);
-    }
-
-    private void grantPefInvoicingToProvider(String peppolProvider, String accessToken) throws ApiException {
-        GrantAuthorizationPermissionsRequest.PermissionsAuthorizationSubjectDetails subjectDetails =
-                new GrantAuthorizationPermissionsRequest.PermissionsAuthorizationSubjectDetails();
-        subjectDetails.setFullName("fullName");
-        GrantAuthorizationPermissionsRequest request = new GrantAuthorizationPermissionsRequestBuilder()
-                .withSubjectIdentifier(new SubjectIdentifier(SubjectIdentifier.IdentifierType.PEPPOL_ID, peppolProvider))
-                .withPermission(InvoicePermissionType.PEF_INVOICING)
-                .withDescription("pef grant")
-                .withSubjectDetails(subjectDetails)
-                .build();
-
-        OperationResponse response = ksefClient.grantsPermissionsProxyEntity(request, accessToken);
-        Assertions.assertNotNull(response);
-
-        await().pollDelay(Duration.ZERO)
-                .atMost(10, SECONDS)
-                .pollInterval(5, SECONDS)
-                .until(() -> isPermissionStatusReady(response.getReferenceNumber(), accessToken));
-    }
-
-    private Boolean isPermissionStatusReady(String grantReferenceNumber, String accessToken) throws ApiException {
-        PermissionStatusInfo status = ksefClient.permissionOperationStatus(grantReferenceNumber, accessToken);
-        return status != null && status.getStatus().getCode() == 200;
-    }
-
-
-    private String openOnlineSession(EncryptionData encryptionData, SystemCode systemCode, SchemaVersion schemaVersion, SessionValue value, String accessToken) throws ApiException {
-        OpenOnlineSessionRequest request = new OpenOnlineSessionRequestBuilder()
-                .withFormCode(new FormCode(systemCode, schemaVersion, value))
-                .withEncryptionInfo(encryptionData.encryptionInfo())
-                .build();
-
-        OpenOnlineSessionResponse openOnlineSessionResponse = ksefClient.openOnlineSession(request, accessToken);
-        Assertions.assertNotNull(openOnlineSessionResponse);
-        Assertions.assertNotNull(openOnlineSessionResponse.getReferenceNumber());
-        return openOnlineSessionResponse.getReferenceNumber();
-    }
-
-    private boolean isInvoicesInSessionProcessed(String sessionReferenceNumber, String accessToken) {
-        try {
-            SessionStatusResponse statusResponse = ksefClient.getSessionStatus(sessionReferenceNumber, accessToken);
-            return statusResponse != null &&
-                    statusResponse.getSuccessfulInvoiceCount() != null &&
-                    statusResponse.getSuccessfulInvoiceCount() > 0;
-        } catch (Exception e) {
-            return false;
-        }
-    }
 
     private String sendPefInvoice(String sessionReferenceNumber, EncryptionData encryptionData,
                                   String contextNip, String path, String accessToken) throws IOException, ApiException {
@@ -278,23 +181,5 @@ class PeppolInvoiceIntegrationTest extends BaseIntegrationTest {
         Assertions.assertNotNull(sendInvoiceResponse.getReferenceNumber());
 
         return sendInvoiceResponse.getReferenceNumber();
-    }
-
-
-    private SessionInvoiceStatusResponse getOnlineSessionDocuments(String sessionReferenceNumber, String accessToken) throws ApiException {
-        SessionInvoicesResponse sessionInvoices = ksefClient.getSessionInvoices(sessionReferenceNumber, null, 10, accessToken);
-        Assertions.assertEquals(1, sessionInvoices.getInvoices().size());
-        SessionInvoiceStatusResponse invoice = sessionInvoices.getInvoices().getFirst();
-        Assertions.assertNotNull(invoice);
-        Assertions.assertNotNull(invoice.getOrdinalNumber());
-        Assertions.assertNotNull(invoice.getInvoiceNumber());
-        Assertions.assertNotNull(invoice.getKsefNumber());
-        Assertions.assertNotNull(invoice.getReferenceNumber());
-        Assertions.assertNotNull(invoice.getInvoiceHash());
-        Assertions.assertNotNull(invoice.getInvoicingDate());
-        Assertions.assertNotNull(invoice.getStatus());
-        Assertions.assertEquals(200, invoice.getStatus().getCode());
-
-        return invoice;
     }
 }

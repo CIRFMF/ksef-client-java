@@ -3,7 +3,6 @@ package pl.akmf.ksef.sdk;
 import jakarta.xml.bind.JAXBException;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
-import pl.akmf.ksef.sdk.api.builders.batch.OpenBatchSessionRequestBuilder;
 import pl.akmf.ksef.sdk.api.builders.permission.person.GrantPersonPermissionsRequestBuilder;
 import pl.akmf.ksef.sdk.client.model.ApiException;
 import pl.akmf.ksef.sdk.client.model.collectiveidentifiers.CollectiveIdentifierInvoice;
@@ -17,7 +16,6 @@ import pl.akmf.ksef.sdk.client.model.collectiveidentifiers.CollectiveIdentifiers
 import pl.akmf.ksef.sdk.client.model.collectiveidentifiers.GenerateCollectiveIdentifierRequest;
 import pl.akmf.ksef.sdk.client.model.collectiveidentifiers.GenerateCollectiveIdentifierResponse;
 import pl.akmf.ksef.sdk.client.model.permission.OperationResponse;
-import pl.akmf.ksef.sdk.client.model.permission.PermissionStatusInfo;
 import pl.akmf.ksef.sdk.client.model.permission.person.GrantPersonPermissionsRequest;
 import pl.akmf.ksef.sdk.client.model.permission.person.PersonPermissionPersonById;
 import pl.akmf.ksef.sdk.client.model.permission.person.PersonPermissionSubjectDetails;
@@ -26,19 +24,17 @@ import pl.akmf.ksef.sdk.client.model.permission.person.PersonPermissionType;
 import pl.akmf.ksef.sdk.client.model.permission.person.PersonPermissionsSubjectIdentifier;
 import pl.akmf.ksef.sdk.client.model.session.EncryptionData;
 import pl.akmf.ksef.sdk.client.model.session.FileMetadata;
-import pl.akmf.ksef.sdk.client.model.session.SchemaVersion;
 import pl.akmf.ksef.sdk.client.model.session.SessionInvoiceStatusResponse;
 import pl.akmf.ksef.sdk.client.model.session.SessionInvoicesResponse;
 import pl.akmf.ksef.sdk.client.model.session.SessionStatusResponse;
-import pl.akmf.ksef.sdk.client.model.session.SessionValue;
 import pl.akmf.ksef.sdk.client.model.session.SystemCode;
 import pl.akmf.ksef.sdk.client.model.session.batch.BatchPartSendingInfo;
 import pl.akmf.ksef.sdk.client.model.session.batch.CompressionType;
 import pl.akmf.ksef.sdk.client.model.session.batch.OpenBatchSessionRequest;
-import pl.akmf.ksef.sdk.client.model.session.batch.OpenBatchSessionResponse;
 import pl.akmf.ksef.sdk.configuration.BaseIntegrationTest;
 import pl.akmf.ksef.sdk.system.FilesUtil;
 import pl.akmf.ksef.sdk.util.IdentifierGeneratorUtils;
+import pl.akmf.ksef.sdk.utls.BatchTestUtils;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -50,6 +46,7 @@ import java.util.Map;
 
 import static java.util.concurrent.TimeUnit.SECONDS;
 import static org.awaitility.Awaitility.await;
+import static pl.akmf.ksef.sdk.utls.PermissionTestUtils.isOperationFinished;
 
 class CollectiveIdentifiersIntegrationTests extends BaseIntegrationTest {
 
@@ -186,7 +183,7 @@ class CollectiveIdentifiersIntegrationTests extends BaseIntegrationTest {
         await().pollDelay(Duration.ZERO)
                 .atMost(15, SECONDS)
                 .pollInterval(1, SECONDS)
-                .until(() -> isPermissionGranted(grantResponse.getReferenceNumber(), sellerToken));
+                .until(() -> isOperationFinished(ksefClient, grantResponse.getReferenceNumber(), sellerToken));
 
         String authorizedToken = authWithCustomPesel(sellerNip, authorizedPesel).accessToken();
 
@@ -225,18 +222,13 @@ class CollectiveIdentifiersIntegrationTests extends BaseIntegrationTest {
         return generateResponse.getCollectiveIdentifierNumber();
     }
 
-    private Boolean isPermissionGranted(String referenceNumber, String accessToken) throws ApiException {
-        PermissionStatusInfo operations = ksefClient.permissionOperationStatus(referenceNumber, accessToken);
-        return operations != null && operations.getStatus().getCode() == 200;
-    }
-
     private List<String> sendInvoicesAndGetKsefNumbers(String sellerNip, String buyerNip, int invoicesCount) throws JAXBException, IOException, ApiException {
         String accessToken = authWithCustomNip(sellerNip, sellerNip).accessToken();
 
         String sessionReferenceNumber = openBatchSessionAndSendInvoicesParts(sellerNip, buyerNip, accessToken,
                 invoicesCount, NUMBER_OF_PARTS, CompressionType.Zip);
 
-        closeBatchSession(sessionReferenceNumber, accessToken);
+        ksefClient.closeBatchSession(sessionReferenceNumber, accessToken);
 
         getBatchSessionStatus(sessionReferenceNumber, accessToken, 200, invoicesCount, invoicesCount, 0);
 
@@ -252,22 +244,8 @@ class CollectiveIdentifiersIntegrationTests extends BaseIntegrationTest {
     private SessionStatusResponse getBatchSessionStatus(String referenceNumber, String accessToken, int expectedStatusCode,
                                                         Integer expectedInvoiceCount, Integer expectedSuccessfulInvoiceCount,
                                                         Integer expectedFailedInvoicesCount) throws ApiException {
-        await().pollDelay(Duration.ZERO)
-                .atMost(60, SECONDS)
-                .pollInterval(2, SECONDS)
-                .until(() -> {
-                    SessionStatusResponse response = ksefClient.getSessionStatus(referenceNumber, accessToken);
-                    return response.getStatus().getCode() == expectedStatusCode;
-                });
-
-        SessionStatusResponse response = ksefClient.getSessionStatus(referenceNumber, accessToken);
-
-        Assertions.assertNotNull(response);
-        Assertions.assertEquals(expectedInvoiceCount, response.getInvoiceCount());
-        Assertions.assertEquals(expectedSuccessfulInvoiceCount, response.getSuccessfulInvoiceCount());
-        Assertions.assertEquals(expectedFailedInvoicesCount, response.getFailedInvoiceCount());
-
-        return response;
+        return BatchTestUtils.waitForBatchSessionStatus(ksefClient, referenceNumber, accessToken, expectedStatusCode,
+                expectedInvoiceCount, expectedSuccessfulInvoiceCount, expectedFailedInvoicesCount, 60);
     }
 
     private List<SessionInvoiceStatusResponse> getInvoices(String sessionReferenceNumber, int expectedInvoicesCount, String accessToken) throws ApiException {
@@ -279,10 +257,6 @@ class CollectiveIdentifiersIntegrationTests extends BaseIntegrationTest {
         return response.getInvoices();
     }
 
-    private void closeBatchSession(String referenceNumber, String accessToken) throws ApiException {
-        ksefClient.closeBatchSession(referenceNumber, accessToken);
-    }
-
     private String openBatchSessionAndSendInvoicesParts(String sellerNip, String buyerNip, String accessToken, int invoicesCount, int invoicesPartCount,
                                                         CompressionType compressionType) throws IOException, ApiException {
         String invoice = new String(readBytesFromPath(invoiceTemplate), StandardCharsets.UTF_8);
@@ -291,67 +265,8 @@ class CollectiveIdentifiersIntegrationTests extends BaseIntegrationTest {
 
         Map<String, byte[]> invoicesInMemory = FilesUtil.generateInvoicesInMemory(invoicesCount, sellerNip, buyerNip, invoice);
 
-        byte[] packedFilesBytes;
-        if (compressionType == null || compressionType == CompressionType.Zip) {
-            byte[] zipBytes = FilesUtil.createZip(invoicesInMemory);
-            packedFilesBytes = zipBytes;
-        } else {
-            byte[] tarGzBytes = FilesUtil.createTarGz(invoicesInMemory);
-            packedFilesBytes = tarGzBytes;
-        }
-
-        // get ZIP metadata (before crypto)
-        FileMetadata packedFilesMetadata = cryptographyService.getMetaData(packedFilesBytes);
-
-        List<byte[]> packedFilesParts = FilesUtil.splitZip(invoicesPartCount, packedFilesBytes);
-
-        // Encrypt zip parts
-        List<BatchPartSendingInfo> encryptedPackedFilesParts = encryptZipParts(packedFilesParts, encryptionData.cipherKey(), encryptionData.cipherIv());
-
-        // Build request
-        OpenBatchSessionRequest request = buildOpenBatchSessionRequest(packedFilesMetadata, encryptedPackedFilesParts, encryptionData, compressionType);
-
-        OpenBatchSessionResponse response = ksefClient.openBatchSession(request, accessToken);
-        Assertions.assertNotNull(response.getReferenceNumber());
-
-        ksefClient.sendBatchParts(response, encryptedPackedFilesParts);
-
-        return response.getReferenceNumber();
+        return BatchTestUtils.openBatchSessionAndSendParts(ksefClient, cryptographyService, SystemCode.FA_3, invoicesInMemory, invoicesPartCount,
+                compressionType, encryptionData, accessToken);
     }
 
-    private OpenBatchSessionRequest buildOpenBatchSessionRequest(FileMetadata packedFilesMetadata, List<BatchPartSendingInfo> encryptedZipParts,
-                                                                 EncryptionData encryptionData, CompressionType compressionType) {
-        OpenBatchSessionRequestBuilder builder = OpenBatchSessionRequestBuilder.create()
-                .withFormCode(SystemCode.FA_3, SchemaVersion.VERSION_1_0E, SessionValue.FA)
-                .withOfflineMode(false)
-                .withBatchFile(packedFilesMetadata.getFileSize(), packedFilesMetadata.getHashSHA(), compressionType);
-
-        for (int i = 0; i < encryptedZipParts.size(); i++) {
-            BatchPartSendingInfo part = encryptedZipParts.get(i);
-            builder = builder.addBatchFilePart(i + 1,
-                    part.getMetadata().getFileSize(), part.getMetadata().getHashSHA());
-        }
-
-        return builder.endBatchFile()
-                .withEncryption(
-                        encryptionData.encryptionInfo().getEncryptedSymmetricKey(),
-                        encryptionData.encryptionInfo().getInitializationVector(),
-                        encryptionData.encryptionInfo().getPublicKeyId()
-                )
-                .build();
-    }
-
-    private List<BatchPartSendingInfo> encryptZipParts(List<byte[]> packedFilesParts, byte[] cipherKey, byte[] cipherIv) {
-        List<BatchPartSendingInfo> encryptedPackedFilesParts = new ArrayList<>();
-        for (int i = 0; i < packedFilesParts.size(); i++) {
-            byte[] encryptedPackedFilesPart = cryptographyService.encryptBytesWithAES256(
-                    packedFilesParts.get(i),
-                    cipherKey,
-                    cipherIv
-            );
-            FileMetadata packedFilesPartMetadata = cryptographyService.getMetaData(encryptedPackedFilesPart);
-            encryptedPackedFilesParts.add(new BatchPartSendingInfo(encryptedPackedFilesPart, packedFilesPartMetadata, (i + 1)));
-        }
-        return encryptedPackedFilesParts;
-    }
 }

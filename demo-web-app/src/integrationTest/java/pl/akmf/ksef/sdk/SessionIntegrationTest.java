@@ -4,7 +4,6 @@ import jakarta.xml.bind.JAXBException;
 import org.apache.logging.log4j.util.Strings;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
-import pl.akmf.ksef.sdk.api.builders.session.OpenOnlineSessionRequestBuilder;
 import pl.akmf.ksef.sdk.client.model.ApiException;
 import pl.akmf.ksef.sdk.client.model.exceptions.BadRequestApiError;
 import pl.akmf.ksef.sdk.client.model.exceptions.BadRequestApiException;
@@ -13,7 +12,6 @@ import pl.akmf.ksef.sdk.client.model.session.AuthenticationListItem;
 import pl.akmf.ksef.sdk.client.model.session.AuthenticationListResponse;
 import pl.akmf.ksef.sdk.client.model.session.CommonSessionStatus;
 import pl.akmf.ksef.sdk.client.model.session.EncryptionData;
-import pl.akmf.ksef.sdk.client.model.session.FormCode;
 import pl.akmf.ksef.sdk.client.model.session.SchemaVersion;
 import pl.akmf.ksef.sdk.client.model.session.SessionType;
 import pl.akmf.ksef.sdk.client.model.session.SessionValue;
@@ -21,11 +19,10 @@ import pl.akmf.ksef.sdk.client.model.session.SessionsQueryRequest;
 import pl.akmf.ksef.sdk.client.model.session.SessionsQueryResponse;
 import pl.akmf.ksef.sdk.client.model.session.SessionsQueryResponseItem;
 import pl.akmf.ksef.sdk.client.model.session.SystemCode;
-import pl.akmf.ksef.sdk.client.model.session.online.OpenOnlineSessionRequest;
-import pl.akmf.ksef.sdk.client.model.session.online.OpenOnlineSessionResponse;
 import pl.akmf.ksef.sdk.configuration.BaseIntegrationTest;
 import pl.akmf.ksef.sdk.util.IdentifierGeneratorUtils;
 
+import pl.akmf.ksef.sdk.utls.SessionTestUtils;
 import java.io.IOException;
 import java.util.List;
 
@@ -180,14 +177,7 @@ class SessionIntegrationTest extends BaseIntegrationTest {
     }
 
     private String openOnlineSession(EncryptionData encryptionData, String accessToken) throws ApiException {
-        OpenOnlineSessionRequest request = new OpenOnlineSessionRequestBuilder()
-                .withFormCode(new FormCode(SystemCode.FA_2, SchemaVersion.VERSION_1_0E, SessionValue.FA))
-                .withEncryptionInfo(encryptionData.encryptionInfo())
-                .build();
-
-        OpenOnlineSessionResponse openOnlineSessionResponse = ksefClient.openOnlineSession(request, accessToken);
-        Assertions.assertNotNull(openOnlineSessionResponse);
-        Assertions.assertNotNull(openOnlineSessionResponse.getReferenceNumber());
-        return openOnlineSessionResponse.getReferenceNumber();
+        return SessionTestUtils.openOnlineSession(ksefClient, encryptionData, SystemCode.FA_2, SchemaVersion.VERSION_1_0E,
+                SessionValue.FA, accessToken);
     }
 }

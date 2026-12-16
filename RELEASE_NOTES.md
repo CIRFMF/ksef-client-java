@@ -1,6 +1,124 @@
 # Rejestr zmian
 
 
+## Wersja 3.0.31 (2026-12-16) - API: 2.10.0, 2.10.1, 2.11.0
+
+- wersja z tagiem 3.0.30 posiada błędną wersję 3.0.29
+
+### *Nowe*
+
+- `POST /tokens/rev2` – wygenerowanie nowego tokena o określonym okresie ważności.
+    - Dodano modele `GenerateTokenRequestRev2` oraz `GenerateTokenResponseRev2`.
+    - Dodano `KsefTokenRequestRev2Builder`, umożliwiający określenie okresu ważności tokena za pomocą pól `OffsetDateTime validFrom` oraz `OffsetDateTime validTo`.
+    - Token wygenerowany w sesji uwierzytelnionej tokenem KSeF wymaga dodatkowego zatwierdzenia przed użyciem.
+- `GET /tokens/rev2` – pobranie listy wygenerowanych tokenów.
+    - Dodano modele `QueryTokensResponseRev2` oraz `QueryTokensResponseItemRev2`.
+    - Dodano enumy `TokenStatusFilterRev2` oraz `TokenAuthorIdentifierTypeFilterRev2`.
+    - Dodano parametry `validFrom` oraz `validTo`, umożliwiające filtrowanie tokenów według okresu ich ważności.
+    - Dodano obsługę przekazywania wielu wartości parametru `status`.
+- `GET /tokens/rev2/{referenceNumber}` – pobranie statusu tokena.
+    - Dodano model `TokenStatusResponseRev2`, zwracający rozszerzone informacje o tokenie, w tym informacje o okresie ważności oraz statusie zatwierdzenia.
+- Dodano modele współdzielone przez odpowiedzi endpointów `GET /tokens/rev2` oraz `GET /tokens/rev2/{referenceNumber}`:
+    - `TokenStatusRev2` oraz enum `TokenStatusRev2Code`,
+    - `TokenPermissionRev2` oraz enum `TokenPermissionCodeRev2`,
+    - `TokenFailureRev2`,
+    - `TokenAuthorIdentifierTypeCodeRev2Identifier`, `TokenAuthorIdentifierTypeCodeRev2IdentifierType` oraz enum `TokenAuthorIdentifierTypeCodeRev2`,
+    - `TokenContextIdentifierTypeCodeRev2Identifier`, `TokenContextIdentifierTypeCodeRev2IdentifierType` oraz enum `TokenContextIdentifierTypeCodeRev2`.
+- Dodano nowe wartości statusów tokenów do enumów `TokenStatusRev2Code` oraz `TokenStatusFilterRev2`:
+    - `NotYetActive` – okres ważności tokena jeszcze się nie rozpoczął,
+    - `AwaitingApproval` – token oczekuje na zatwierdzenie,
+    - `ApprovalExpired` – upłynął termin zatwierdzenia tokena,
+    - `Expired` – upłynął okres ważności tokena.
+- `POST /tokens/{referenceNumber}/approve` – zatwierdzenie tokena znajdującego się w statusie `AwaitingApproval`.
+- `POST /testdata/tokens/{referenceNumber}/expire-approval` – wygaszenie terminu zatwierdzenia tokena. Umożliwia zmianę statusu tokena z `AwaitingApproval` na `ApprovalExpired` bez oczekiwania na upływ rzeczywistego terminu zatwierdzenia. Operacja dostępna wyłącznie na środowiskach testowych.
+- `GET /auth/rev2/{referenceNumber}` – pobranie statusu uwierzytelniania.
+    - Dodano model `AuthenticationOperationStatusResponseRev2`.
+    - Dodano modele `AuthenticationMethodInfoRev2`, `AuthenticationMethodCategoryRev2` oraz enum `AuthenticationMethodCategoryRev2Code`, zwracające rozszerzone informacje o metodzie uwierzytelnienia.
+- `GET /auth/sessions/rev2` – pobranie listy aktywnych sesji.
+    - Dodano modele `AuthenticationListResponseRev2` oraz `AuthenticationListItemRev2`.
+    - Informacje o metodzie uwierzytelnienia zwracane są za pomocą modelu `AuthenticationMethodInfoRev2`.
+- Dodano obsługę rozszerzonych wartości słownikowych zawierających pola `code`, `rawCode` oraz `displayName`. Dodano wartość `FutureValue` do enumów:
+    - `TokenStatusRev2Code`,
+    - `TokenPermissionCodeRev2`,
+    - `TokenAuthorIdentifierTypeCodeRev2`,
+    - `TokenContextIdentifierTypeCodeRev2`,
+    - `AuthenticationMethodCategoryRev2Code`.
+- `GetContextLimitResponse` dodaje pole `TokensEffectiveContextLimits tokens`, zwracające informacje o limicie liczby tokenów KSeF w bieżącym kontekście (`GET /rate-limits/context`).
+    - Dodano model `TokensEffectiveContextLimits` zawierający pole `maxTokens`.
+- Dodano wartość `CollectiveIdentifierManage` do enumów uprawnień podmiotów unijnych:
+    - `EuEntityPermissionType` (żądanie nadania uprawnień dla podmiotu unijnego `POST /permissions/eu-entities/grants`),
+    - `EuEntityPermissionsQueryPermissionType` (odpowiedź zapytania o uprawnienia podmiotów unijnych).
+- Dodano stałe do klasy `Headers`, umożliwiające przechwytywanie dodatkowych nagłówków odpowiedzi API za pomocą `ResponseHeaderCaptureHandler`:
+    - `DEPRECATION` (`Deprecation`) – informacja o wycofywaniu endpointu,
+    - `SUNSET` (`Sunset`) – informacja o terminie zakończenia dostępności endpointu,
+    - `X_MS_META_ACQUISITION_DATE` (`x-ms-meta-acquisition-date`) – data nadania numeru KSeF fakturze,
+    - `X_MS_META_PERMANENT_STORAGE_DATE` (`x-ms-meta-permanent-storage-date`) – data trwałego zapisu faktury w KSeF.
+- Dodano przeciążenie metody `getCertificateEnrollmentInfo(String accessToken, CertificateContextIdentifierType contextIdentifierType, String contextIdentifierValue)` (`GET /certificates/enrollments/data`), umożliwiające pobranie danych do wniosku certyfikacyjnego dla wskazanego kontekstu. Dotychczasowa metoda bez parametrów kontekstu pozostaje bez zmian.
+- `CertificateEnrollmentsInfoResponse` dodaje pole `String organizationalUnitName`, zawierające identyfikator kontekstu, do którego ma zostać ograniczony certyfikat KSeF.
+- `CertificateBuilders` dodaje metodę `withOrganizationalUnitName(...)`, umożliwiającą dodanie atrybutu OU (`2.5.4.11`) do danych podmiotu certyfikatu.
+- `DefaultCryptographyService` uwzględnia pole `organizationalUnitName` podczas generowania wniosku certyfikacyjnego (CSR) zarówno dla kluczy RSA, jak i EC (`POST /certificates/enrollments`). Brak wartości tego pola oznacza wygenerowanie CSR bez ograniczenia kontekstu.
+- `QueryCertificatesRequest` dodaje pola `CertificateContextIdentifierType contextIdentifierType` oraz `String contextIdentifierValue`, umożliwiające filtrowanie certyfikatów według identyfikatora kontekstu (`POST /certificates/query`). Oba pola wymagane są łącznie. Wyszukiwanie wartości identyfikatora odbywa się na zasadzie dopasowania prefiksu.
+    - `CertificateMetadataListRequestBuilder` dodaje metodę `withContextIdentifier(contextIdentifierType, contextIdentifierValue)`.
+- `CertificateInfo` dodaje pole `CertificateContextIdentifier contextIdentifier`, zawierające informację o kontekście, do którego ograniczony jest certyfikat (`POST /certificates/query`). Dla certyfikatów bez ograniczenia kontekstu pole ma wartość `null`.
+    - Dodano model `CertificateContextIdentifier`, zawierający pola `type` oraz `value`.
+    - Dodano enum `CertificateContextIdentifierType` z wartościami `Nip`, `InternalId`, `PeppolId`.
+- Dodano metodę `createInternalId(...)` (`POST /internal-ids`), umożliwiającą utworzenie identyfikatora wewnętrznego w kontekście NIP.
+    - Dodano model żądania `CreateInternalIdRequest`, zawierający pola `id` oraz `name`.
+    - Dodano `CreateInternalIdRequestBuilder`.
+- Dodano metodę `updateInternalId(...)` (`POST /internal-ids/{internalId}`), umożliwiającą aktualizację nazwy jednostki przypisanej do identyfikatora wewnętrznego.
+    - Dodano model żądania `UpdateInternalIdRequest`, zawierający pole `name`.
+    - Dodano `UpdateInternalIdRequestBuilder`.
+- Dodano metodę `queryInternalIds(...)` (`POST /internal-ids/query`), umożliwiającą pobranie listy identyfikatorów wewnętrznych zdefiniowanych dla kontekstu NIP, z możliwością filtrowania według identyfikatora oraz nazwy jednostki.
+    - Dodano model żądania `QueryInternalIdsRequest`, zawierający pola `id` oraz `name`.
+    - Dodano model odpowiedzi `QueryInternalIdsResponse`, zawierający pola `List<InternalId> internalIds` oraz `String continuationToken`.
+    - Dodano model `InternalId`, zawierający pola `id`, `name` oraz `dateCreated`.
+    - Dodano `QueryInternalIdsRequestBuilder`.
+    - Obsługa stronicowania wyników za pomocą parametru `pageSize` oraz nagłówka `x-continuation-token`.
+- Dodano metodę `getKsefTokenLimits(...)` (`GET /tokens/limits`), zwracającą informacje o limicie tokenów KSeF w bieżącym kontekście oraz liczbie tokenów, które można jeszcze wygenerować.
+    - Dodano model odpowiedzi `KsefTokenLimitsResponse`, zawierający pola `int limit` oraz `int remaining`.
+    - Do limitu wliczane są tokeny w statusach `Active`, `NotYetActive`, `Pending` oraz `AwaitingApproval`.
+
+### *Zmiany*
+
+- Zaktualizowano dokumentację operacji unieważnienia tokena `DELETE /tokens/{referenceNumber}` o kody błędów `21409` oraz `26004`.
+- Zaktualizowano dokumentację pola `collectiveIdentifierNumbers` w klasie `CollectiveIdentifierInvoicesQueryRequest`, określając dopuszczalną liczbę przekazywanych identyfikatorów zbiorczych od 1 do 10.
+- Oznaczono jako `@Deprecated` metody obsługujące dotychczasowe endpointy zarządzania tokenami KSeF (termin wycofania: 30.09.2027):
+    - `POST /tokens` – `generateKsefToken`,
+    - `GET /tokens` – `queryKsefTokens`,
+    - `GET /tokens/{referenceNumber}` – `getKsefToken`.
+- Oznaczono jako `@Deprecated` metody obsługujące dotychczasowe endpointy uwierzytelniania (termin zakończenia wsparcia: 15.06.2027):
+    - `GET /auth/{referenceNumber}` – `getAuthStatus`,
+    - `GET /auth/sessions` – `getActiveSessions`.
+- Zaktualizowano informację o terminie zakończenia wsparcia pola `authenticationMethod` w klasach `AuthStatus` oraz `AuthenticationListItem` (15.06.2027).
+- Zaktualizowano dokumentację składania wniosków certyfikacyjnych (`POST /certificates/enrollments`) o możliwość ograniczenia certyfikatu do wskazanego kontekstu oraz nowe kody błędów: `25013`, `25014`, `25015`, `25016`.
+
+### *Demo-web-app*
+
+- Zmiany redakcyjne - dodanie pomocniczych klas Utils dla testów.
+- Dodano `KsefTokenRev2IntegrationTest` – testy integracyjne generowania tokenów z okresem ważności, pobierania listy i statusu tokenów, zatwierdzania tokenów, wygaszania terminu zatwierdzenia oraz uwierzytelniania z wykorzystaniem tokenów rev2. Dodano testy na weryfikację limitów tokenów, zmianę dostępnego limitu po wygenerowaniu i unieważnieniu tokena oraz weryfikację formatu tokena zgodnie ze wzorcem OpenAPI.
+- Dodano `TokenRev2TestUtils` – metody pomocnicze do sprawdzania statusów tokenów KSeF rev2.
+- Rozszerzono `EuEntityPermissionIntegrationTest` oraz `EuEntityRepresentativePermissionIntegrationTest` o obsługę uprawnienia `CollectiveIdentifierManage`.
+- Rozszerzono `OnlineSessionIntegrationTest` o przykład przechwytywania nagłówków `x-ms-meta-acquisition-date`, `x-ms-meta-permanent-storage-date` oraz `x-ms-meta-hash` podczas pobierania faktury.
+- Rozszerzono `CollectiveIdentifiersIntegrationTests` o test przekazania pustej listy identyfikatorów zbiorczych.
+- Rozszerzono `PermissionAttachmentStatusIntegrationTest` o test cofnięcia zgody na wystawianie faktur z załącznikiem bez przekazywania pola `expectedEndDate`.
+- Dodano test integracyjny `InternalIdIntegrationTest`, obejmujący tworzenie, aktualizację oraz wyszukiwanie identyfikatorów wewnętrznych.
+- Dodano test bezpośredniego uwierzytelniania pieczęcią do własnego `InternalId`, bez konieczności wcześniejszego nadawania uprawnień administratora.
+- Dodano `DefaultCryptographyServiceCsrTest` – testy jednostkowe generowania wniosków certyfikacyjnych (CSR) dla kluczy RSA i EC.
+    - Weryfikacja obecności i poprawności wartości atrybutu OU
+      (`2.5.4.11`) dla certyfikatów ograniczonych do kontekstu.
+    - Weryfikacja braku atrybutu OU dla wartości `null`,
+      pustego ciągu znaków oraz białych znaków.
+- Rozszerzono `CertificateIntegrationTest` o testy certyfikatów KSeF ograniczonych do wskazanego kontekstu:
+    - Wydawanie certyfikatów ograniczonych do `InternalId`
+      oraz `PeppolId`.
+    - Weryfikacja metadanych ograniczenia kontekstu certyfikatu.
+    - Uwierzytelnianie certyfikatem w dozwolonym kontekście.
+    - Weryfikacja odmowy uwierzytelnienia tym samym certyfikatem
+      w innym kontekście.
+    - Weryfikacja kodów błędów `25012`, `25013`, `25014`
+      oraz `25016`.
+
+
 
 ## Wersja 3.0.30 (2026-11-10) - API: 2.9.0
 

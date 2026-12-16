@@ -9,7 +9,6 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import pl.akmf.ksef.sdk.api.builders.auth.AuthKsefTokenRequestBuilder;
-import pl.akmf.ksef.sdk.api.builders.session.OpenOnlineSessionRequestBuilder;
 import pl.akmf.ksef.sdk.api.builders.tokens.KsefTokenRequestBuilder;
 import pl.akmf.ksef.sdk.client.model.ApiException;
 import pl.akmf.ksef.sdk.client.model.auth.AuthKsefTokenRequest;
@@ -26,13 +25,10 @@ import pl.akmf.ksef.sdk.client.model.auth.QueryTokensResponse;
 import pl.akmf.ksef.sdk.client.model.auth.SignatureResponse;
 import pl.akmf.ksef.sdk.client.model.auth.TokenPermissionType;
 import pl.akmf.ksef.sdk.client.model.session.EncryptionData;
-import pl.akmf.ksef.sdk.client.model.session.FormCode;
 import pl.akmf.ksef.sdk.client.model.session.SchemaVersion;
 import pl.akmf.ksef.sdk.client.model.session.SessionStatusResponse;
 import pl.akmf.ksef.sdk.client.model.session.SessionValue;
 import pl.akmf.ksef.sdk.client.model.session.SystemCode;
-import pl.akmf.ksef.sdk.client.model.session.online.OpenOnlineSessionRequest;
-import pl.akmf.ksef.sdk.client.model.session.online.OpenOnlineSessionResponse;
 import pl.akmf.ksef.sdk.configuration.BaseIntegrationTest;
 import pl.akmf.ksef.sdk.util.IdentifierGeneratorUtils;
 
@@ -47,6 +43,8 @@ import java.util.stream.Stream;
 import static java.util.concurrent.TimeUnit.SECONDS;
 import static org.awaitility.Awaitility.await;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static pl.akmf.ksef.sdk.utls.SessionTestUtils.openOnlineSession;
+import static pl.akmf.ksef.sdk.utls.TokenTestUtils.isActiveToken;
 
 class KsefTokenIntegrationTest extends BaseIntegrationTest {
 
@@ -76,9 +74,9 @@ class KsefTokenIntegrationTest extends BaseIntegrationTest {
         Awaitility.await().pollDelay(Duration.ZERO)
                 .atMost(10, SECONDS)
                 .pollInterval(1, SECONDS)
-                .until(() -> isActiveToken(token, accessToken)
-                        && isActiveToken(token2, accessToken)
-                        && isActiveToken(token3, accessToken));
+                .until(() -> isActiveToken(ksefClient, token, accessToken)
+                        && isActiveToken(ksefClient, token2, accessToken)
+                        && isActiveToken(ksefClient, token3, accessToken));
 
         AuthenticationToken ksefToken = ksefClient.getKsefToken(token.getReferenceNumber(), accessToken);
         Assertions.assertNotNull(ksefToken);
@@ -131,6 +129,12 @@ class KsefTokenIntegrationTest extends BaseIntegrationTest {
                 .withPermissions(List.of(TokenPermissionType.INVOICE_READ, TokenPermissionType.INVOICE_WRITE))
                 .build();
         GenerateTokenResponse ksefToken = ksefClient.generateKsefToken(request, authToken.accessToken());
+
+        Awaitility.await().pollDelay(Duration.ZERO)
+                .atMost(10, SECONDS)
+                .pollInterval(1, SECONDS)
+                .until(() -> isActiveToken(ksefClient, ksefToken, authToken.accessToken()));
+
         AuthenticationChallengeResponse challenge = ksefClient.getAuthChallenge();
 
         byte[] encryptedToken = cryptographyService.encryptKsefTokenUsingPublicKey(ksefToken.getToken(), challenge.getTimestamp());
@@ -178,7 +182,7 @@ class KsefTokenIntegrationTest extends BaseIntegrationTest {
         Awaitility.await().pollDelay(Duration.ZERO)
                 .atMost(10, SECONDS)
                 .pollInterval(1, SECONDS)
-                .until(() -> isActiveToken(tokenResponse, authToken.accessToken()));
+                .until(() -> isActiveToken(ksefClient, tokenResponse, authToken.accessToken()));
 
         AuthenticationToken ksefToken = ksefClient.getKsefToken(tokenResponse.getReferenceNumber(), authToken.accessToken());
         Assertions.assertNotNull(ksefToken);
@@ -229,7 +233,7 @@ class KsefTokenIntegrationTest extends BaseIntegrationTest {
         Awaitility.await().pollDelay(Duration.ZERO)
                 .atMost(10, SECONDS)
                 .pollInterval(1, SECONDS)
-                .until(() -> isActiveToken(secondTokenResponse, authToken.accessToken()));
+                .until(() -> isActiveToken(ksefClient, secondTokenResponse, authToken.accessToken()));
 
         AuthenticationToken ksefToken = ksefClient.getKsefToken(secondTokenResponse.getReferenceNumber(), authToken.accessToken());
         Assertions.assertNotNull(ksefToken);
@@ -291,7 +295,7 @@ class KsefTokenIntegrationTest extends BaseIntegrationTest {
         Awaitility.await().pollDelay(Duration.ZERO)
                 .atMost(10, SECONDS)
                 .pollInterval(1, SECONDS)
-                .until(() -> isActiveToken(tokenResponse, authToken.accessToken()));
+                .until(() -> isActiveToken(ksefClient, tokenResponse, authToken.accessToken()));
 
         AuthOperationStatusResponse tokenAuthResult = authenticateWithKsefToken(tokenResponse.getToken(), contextNip);
         Assertions.assertNotNull(tokenAuthResult);
@@ -332,7 +336,7 @@ class KsefTokenIntegrationTest extends BaseIntegrationTest {
         Awaitility.await().pollDelay(Duration.ZERO)
                 .atMost(10, SECONDS)
                 .pollInterval(1, SECONDS)
-                .until(() -> isActiveToken(tokenResponse, authToken.accessToken()));
+                .until(() -> isActiveToken(ksefClient, tokenResponse, authToken.accessToken()));
 
         AuthOperationStatusResponse tokenAuthResult = authenticateWithKsefToken(tokenResponse.getToken(), contextNip);
         Assertions.assertNotNull(tokenAuthResult);
@@ -371,7 +375,7 @@ class KsefTokenIntegrationTest extends BaseIntegrationTest {
         Awaitility.await().pollDelay(Duration.ZERO)
                 .atMost(10, SECONDS)
                 .pollInterval(1, SECONDS)
-                .until(() -> isActiveToken(tokenResponse, authToken.accessToken()));
+                .until(() -> isActiveToken(ksefClient, tokenResponse, authToken.accessToken()));
 
 
         AuthOperationStatusResponse tokenAuthResult = authenticateWithKsefToken(tokenResponse.getToken(), contextNip);
@@ -404,7 +408,7 @@ class KsefTokenIntegrationTest extends BaseIntegrationTest {
         AuthTokensPair authToken = authWithCustomNip(contextNip, contextNip);
 
         EncryptionData encryptionData = cryptographyService.getEncryptionData();
-        String ownSessionReferenceNumber = openOnlineSession(encryptionData, SystemCode.FA_3, SchemaVersion.VERSION_1_0E, SessionValue.FA, authToken.accessToken());
+        String ownSessionReferenceNumber = openOnlineSession(ksefClient, encryptionData, SystemCode.FA_3, SchemaVersion.VERSION_1_0E, SessionValue.FA, authToken.accessToken());
         Assertions.assertNotNull(ownSessionReferenceNumber);
 
         KsefTokenRequest createTokenRequest = new KsefTokenRequestBuilder()
@@ -418,7 +422,7 @@ class KsefTokenIntegrationTest extends BaseIntegrationTest {
         Awaitility.await().pollDelay(Duration.ZERO)
                 .atMost(10, SECONDS)
                 .pollInterval(1, SECONDS)
-                .until(() -> isActiveToken(tokenResponse, authToken.accessToken()));
+                .until(() -> isActiveToken(ksefClient, tokenResponse, authToken.accessToken()));
 
         AuthOperationStatusResponse tokenAuthResult = authenticateWithKsefToken(tokenResponse.getToken(), contextNip);
         Assertions.assertNotNull(tokenAuthResult);
@@ -460,7 +464,7 @@ class KsefTokenIntegrationTest extends BaseIntegrationTest {
             Awaitility.await().pollDelay(Duration.ZERO)
                     .atMost(10, SECONDS)
                     .pollInterval(1, SECONDS)
-                    .until(() -> isActiveToken(tokenResponse, authToken.accessToken()));
+                    .until(() -> isActiveToken(ksefClient, tokenResponse, authToken.accessToken()));
 
             AuthenticationToken activeToken = ksefClient.getKsefToken(tokenResponse.getReferenceNumber(), authToken.accessToken());
             Assertions.assertNotNull(activeToken);
@@ -496,26 +500,9 @@ class KsefTokenIntegrationTest extends BaseIntegrationTest {
         }
     }
 
-    private String openOnlineSession(EncryptionData encryptionData, SystemCode systemCode, SchemaVersion schemaVersion, SessionValue value, String accessToken) throws ApiException {
-        OpenOnlineSessionRequest request = new OpenOnlineSessionRequestBuilder()
-                .withFormCode(new FormCode(systemCode, schemaVersion, value))
-                .withEncryptionInfo(encryptionData.encryptionInfo())
-                .build();
-
-        OpenOnlineSessionResponse openOnlineSessionResponse = ksefClient.openOnlineSession(request, accessToken);
-        Assertions.assertNotNull(openOnlineSessionResponse);
-        Assertions.assertNotNull(openOnlineSessionResponse.getReferenceNumber());
-        return openOnlineSessionResponse.getReferenceNumber();
-    }
-
     private Boolean isAuthStatusReady(String referenceNumber, String tempToken) throws ApiException {
         AuthStatus authStatus = ksefClient.getAuthStatus(referenceNumber, tempToken);
         return authStatus != null && authStatus.getStatus().getCode() == 200;
-    }
-
-    private Boolean isActiveToken(GenerateTokenResponse token, String accessToken) throws ApiException {
-        AuthenticationToken ksefToken = ksefClient.getKsefToken(token.getReferenceNumber(), accessToken);
-        return ksefToken != null && ksefToken.getStatus() == AuthenticationTokenStatus.ACTIVE;
     }
 
     private AuthOperationStatusResponse authenticateWithKsefToken(String token, String nip) throws ApiException {

@@ -15,7 +15,6 @@ import pl.akmf.ksef.sdk.api.builders.auth.AuthTokenRequestSerializer;
 import pl.akmf.ksef.sdk.api.builders.certificate.SendCertificateEnrollmentRequestBuilder;
 import pl.akmf.ksef.sdk.client.model.ApiException;
 import pl.akmf.ksef.sdk.client.model.auth.AuthOperationStatusResponse;
-import pl.akmf.ksef.sdk.client.model.auth.AuthStatus;
 import pl.akmf.ksef.sdk.client.model.auth.AuthenticationChallengeResponse;
 import pl.akmf.ksef.sdk.client.model.auth.AuthenticationTokenRefreshResponse;
 import pl.akmf.ksef.sdk.client.model.auth.EncryptionMethod;
@@ -45,6 +44,9 @@ import java.util.List;
 
 import static java.util.concurrent.TimeUnit.SECONDS;
 import static org.awaitility.Awaitility.await;
+import static pl.akmf.ksef.sdk.utls.AuthTestUtils.isAuthProcessReady;
+import static pl.akmf.ksef.sdk.utls.CertificateTestUtils.getEnrolmentInfo;
+import static pl.akmf.ksef.sdk.utls.CertificateTestUtils.isEnrolmentStatusReady;
 
 class AuthorizationIntegrationTest extends BaseIntegrationTest {
 
@@ -72,7 +74,7 @@ class AuthorizationIntegrationTest extends BaseIntegrationTest {
         String accessToken = authWithCustomNip(contextNip, contextNip).accessToken();
 
         //retrieve KSeF certificate && private key
-        CertificateEnrollmentsInfoResponse enrollmentInfo = getEnrolmentInfo(accessToken);
+        CertificateEnrollmentsInfoResponse enrollmentInfo = getEnrolmentInfo(ksefClient, accessToken);
         CsrResult csr = cryptographyService.generateCsrWithEcdsa(enrollmentInfo);
 
         String referenceNumber = sendEnrollment(csr, accessToken);
@@ -80,7 +82,7 @@ class AuthorizationIntegrationTest extends BaseIntegrationTest {
         await().pollDelay(Duration.ZERO)
                 .atMost(30, SECONDS)
                 .pollInterval(2, SECONDS)
-                .until(() -> isEnrolmentStatusReady(referenceNumber, accessToken));
+                .until(() -> isEnrolmentStatusReady(ksefClient, referenceNumber, accessToken));
 
         CertificateEnrollmentStatusResponse enrolmentStatus = getEnrolmentStatus(referenceNumber, accessToken);
 
@@ -113,7 +115,7 @@ class AuthorizationIntegrationTest extends BaseIntegrationTest {
         await().pollDelay(Duration.ZERO)
                 .atMost(14, SECONDS)
                 .pollInterval(1, SECONDS)
-                .until(() -> isAuthProcessReady(submitAuthTokenResponse.getReferenceNumber(), submitAuthTokenResponse.getAuthenticationToken().getToken()));
+                .until(() -> isAuthProcessReady(ksefClient, submitAuthTokenResponse.getReferenceNumber(), submitAuthTokenResponse.getAuthenticationToken().getToken()));
 
         AuthOperationStatusResponse tokenResponse = ksefClient.redeemToken(submitAuthTokenResponse.getAuthenticationToken().getToken());
         Assertions.assertNotNull(tokenResponse);
@@ -174,7 +176,7 @@ class AuthorizationIntegrationTest extends BaseIntegrationTest {
         String accessToken = authWithCustomNip(contextNip, contextNip).accessToken();
 
         //retrieve KSeF certificate && private key
-        CertificateEnrollmentsInfoResponse enrollmentInfo = getEnrolmentInfo(accessToken);
+        CertificateEnrollmentsInfoResponse enrollmentInfo = getEnrolmentInfo(ksefClient, accessToken);
         CsrResult csr = cryptographyService.generateCsrWithRsa(enrollmentInfo);
 
         String referenceNumber = sendEnrollment(csr, accessToken);
@@ -182,7 +184,7 @@ class AuthorizationIntegrationTest extends BaseIntegrationTest {
         await().pollDelay(Duration.ZERO)
                 .atMost(30, SECONDS)
                 .pollInterval(2, SECONDS)
-                .until(() -> isEnrolmentStatusReady(referenceNumber, accessToken));
+                .until(() -> isEnrolmentStatusReady(ksefClient, referenceNumber, accessToken));
 
         CertificateEnrollmentStatusResponse enrolmentStatus = getEnrolmentStatus(referenceNumber, accessToken);
 
@@ -215,24 +217,10 @@ class AuthorizationIntegrationTest extends BaseIntegrationTest {
         await().pollDelay(Duration.ZERO)
                 .atMost(14, SECONDS)
                 .pollInterval(1, SECONDS)
-                .until(() -> isAuthProcessReady(submitAuthTokenResponse.getReferenceNumber(), submitAuthTokenResponse.getAuthenticationToken().getToken()));
+                .until(() -> isAuthProcessReady(ksefClient, submitAuthTokenResponse.getReferenceNumber(), submitAuthTokenResponse.getAuthenticationToken().getToken()));
 
         AuthOperationStatusResponse tokenResponse = ksefClient.redeemToken(submitAuthTokenResponse.getAuthenticationToken().getToken());
         Assertions.assertNotNull(tokenResponse);
-    }
-
-    private boolean isAuthProcessReady(String referenceNumber, String tempAuthToken) throws ApiException {
-        AuthStatus checkAuthStatus = ksefClient.getAuthStatus(referenceNumber, tempAuthToken);
-        return checkAuthStatus.getStatus().getCode() == 200;
-    }
-
-    private CertificateEnrollmentsInfoResponse getEnrolmentInfo(String accessToken) throws ApiException {
-        CertificateEnrollmentsInfoResponse response = ksefClient.getCertificateEnrollmentInfo(accessToken);
-
-        Assertions.assertNotNull(response);
-        Assertions.assertNotNull(response.getOrganizationIdentifier());
-
-        return response;
     }
 
     private String sendEnrollment(CsrResult csr, String accessToken) throws ApiException {
@@ -246,17 +234,6 @@ class AuthorizationIntegrationTest extends BaseIntegrationTest {
         CertificateEnrollmentResponse response = ksefClient.sendCertificateEnrollment(request, accessToken);
 
         return response.getReferenceNumber();
-    }
-
-    private Boolean isEnrolmentStatusReady(String referenceNumber, String accessToken) {
-        try {
-            CertificateEnrollmentStatusResponse response =
-                    ksefClient.getCertificateEnrollmentStatus(referenceNumber, accessToken);
-            return response != null &&
-                    response.getStatus().getCode() == 200;
-        } catch (Exception e) {
-            return false;
-        }
     }
 
     private CertificateEnrollmentStatusResponse getEnrolmentStatus(String referenceNumber, String accessToken) throws ApiException {

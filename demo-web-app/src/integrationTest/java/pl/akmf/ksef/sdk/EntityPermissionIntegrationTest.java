@@ -3,15 +3,8 @@ package pl.akmf.ksef.sdk;
 import jakarta.xml.bind.JAXBException;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
-import pl.akmf.ksef.sdk.api.builders.permission.entity.GrantEntityPermissionsRequestBuilder;
 import pl.akmf.ksef.sdk.api.builders.permission.person.PersonPermissionsQueryRequestBuilder;
 import pl.akmf.ksef.sdk.client.model.ApiException;
-import pl.akmf.ksef.sdk.client.model.permission.OperationResponse;
-import pl.akmf.ksef.sdk.client.model.permission.PermissionStatusInfo;
-import pl.akmf.ksef.sdk.client.model.permission.entity.EntityPermission;
-import pl.akmf.ksef.sdk.client.model.permission.entity.EntityPermissionType;
-import pl.akmf.ksef.sdk.client.model.permission.entity.GrantEntityPermissionsRequest;
-import pl.akmf.ksef.sdk.client.model.permission.entity.SubjectIdentifier;
 import pl.akmf.ksef.sdk.client.model.permission.search.PersonPermission;
 import pl.akmf.ksef.sdk.client.model.permission.search.PersonPermissionQueryType;
 import pl.akmf.ksef.sdk.client.model.permission.search.PersonPermissionsQueryRequest;
@@ -25,6 +18,9 @@ import java.util.List;
 
 import static java.util.concurrent.TimeUnit.SECONDS;
 import static org.awaitility.Awaitility.await;
+import static pl.akmf.ksef.sdk.utls.PermissionTestUtils.grantEntityInvoicePermissions;
+import static pl.akmf.ksef.sdk.utls.PermissionTestUtils.isOperationFinished;
+import static pl.akmf.ksef.sdk.utls.PermissionTestUtils.revokeCommonPermission;
 
 class EntityPermissionIntegrationTest extends BaseIntegrationTest {
 
@@ -36,39 +32,25 @@ class EntityPermissionIntegrationTest extends BaseIntegrationTest {
         String subjectNip = IdentifierGeneratorUtils.generateRandomNIP();
         String accessToken = authWithCustomNip(contextNip, contextNip).accessToken();
 
-        String grantReferenceNumber = grantPermission(subjectNip, accessToken);
+        String grantReferenceNumber = grantEntityInvoicePermissions(ksefClient, DESCRIPTION, subjectNip, accessToken);
 
         await().pollDelay(Duration.ZERO)
                 .atMost(30, SECONDS)
                 .pollInterval(2, SECONDS)
-                .until(() -> isOperationFinish(grantReferenceNumber, accessToken));
+                .until(() -> isOperationFinished(ksefClient, grantReferenceNumber, accessToken));
 
         List<String> permission = searchPermission(2, accessToken);
 
         permission.forEach(e -> {
-            String revokeReferenceNumber = revokePermission(e, accessToken);
+            String revokeReferenceNumber = revokeCommonPermission(ksefClient, e, accessToken);
 
             await().pollDelay(Duration.ZERO)
                     .atMost(30, SECONDS)
                     .pollInterval(2, SECONDS)
-                    .until(() -> isOperationFinish(revokeReferenceNumber, accessToken));
+                    .until(() -> isOperationFinished(ksefClient, revokeReferenceNumber, accessToken));
         });
 
         searchPermission(0, accessToken);
-    }
-
-    private Boolean isOperationFinish(String referenceNumber, String accessToken) throws ApiException {
-        PermissionStatusInfo operations = ksefClient.permissionOperationStatus(referenceNumber, accessToken);
-        return operations != null && operations.getStatus().getCode() == 200;
-    }
-
-    private String revokePermission(String operationId, String accessToken) {
-        try {
-            return ksefClient.revokeCommonPermission(operationId, accessToken).getReferenceNumber();
-        } catch (ApiException e) {
-            Assertions.fail(e.getMessage());
-        }
-        return null;
     }
 
     private List<String> searchPermission(int expectedRolesAmount, String accessToken) throws ApiException {
@@ -87,21 +69,4 @@ class EntityPermissionIntegrationTest extends BaseIntegrationTest {
                 .toList();
     }
 
-    private String grantPermission(String targetNip, String accessToken) throws ApiException {
-        GrantEntityPermissionsRequest request = new GrantEntityPermissionsRequestBuilder()
-                .withPermissions(List.of(
-                        new EntityPermission(EntityPermissionType.INVOICE_READ, true),
-                        new EntityPermission(EntityPermissionType.INVOICE_WRITE, false)))
-                .withDescription(DESCRIPTION)
-                .withSubjectIdentifier(new SubjectIdentifier(SubjectIdentifier.IdentifierType.NIP, targetNip))
-                .withSubjectDetails(
-                        new GrantEntityPermissionsRequest.PermissionsEntitySubjectDetails("Testowo")
-                )
-                .build();
-
-        OperationResponse response = ksefClient.grantsPermissionEntity(request, accessToken);
-        Assertions.assertNotNull(response);
-
-        return response.getReferenceNumber();
-    }
 }

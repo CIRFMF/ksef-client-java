@@ -7,7 +7,6 @@ import pl.akmf.ksef.sdk.api.builders.permission.indirect.GrantIndirectEntityPerm
 import pl.akmf.ksef.sdk.api.builders.permission.person.PersonPermissionsQueryRequestBuilder;
 import pl.akmf.ksef.sdk.client.model.ApiException;
 import pl.akmf.ksef.sdk.client.model.permission.OperationResponse;
-import pl.akmf.ksef.sdk.client.model.permission.PermissionStatusInfo;
 import pl.akmf.ksef.sdk.client.model.permission.indirect.GrantIndirectEntityPermissionsRequest;
 import pl.akmf.ksef.sdk.client.model.permission.indirect.PermissionsIndirectEntityPersonByIdentifier;
 import pl.akmf.ksef.sdk.client.model.permission.indirect.PermissionsIndirectEntitySubjectDetails;
@@ -27,6 +26,8 @@ import java.util.List;
 import static java.util.concurrent.TimeUnit.SECONDS;
 import static org.awaitility.Awaitility.await;
 import static pl.akmf.ksef.sdk.client.model.permission.indirect.IndirectPermissionType.INVOICE_WRITE;
+import static pl.akmf.ksef.sdk.utls.PermissionTestUtils.isOperationFinished;
+import static pl.akmf.ksef.sdk.utls.PermissionTestUtils.revokeCommonPermission;
 
 class IndirectPermissionIntegrationTest extends BaseIntegrationTest {
 
@@ -42,27 +43,18 @@ class IndirectPermissionIntegrationTest extends BaseIntegrationTest {
         await().pollDelay(Duration.ZERO)
                 .atMost(30, SECONDS)
                 .pollInterval(1, SECONDS)
-                .until(() -> isOperationFinish(grantIndirectReferenceNumber, contextAccessToken));
+                .until(() -> isOperationFinished(ksefClient, grantIndirectReferenceNumber, contextAccessToken));
 
         String permissionId = checkGrantedPermission(contextAccessToken);
 
-        String revokeReferenceNumberOperation = revokePermission(permissionId, contextAccessToken);
+        String revokeReferenceNumberOperation = revokeCommonPermission(ksefClient, permissionId, contextAccessToken);
 
         await().pollDelay(Duration.ZERO)
                 .atMost(30, SECONDS)
                 .pollInterval(1, SECONDS)
-                .until(() -> isOperationFinish(revokeReferenceNumberOperation, contextAccessToken));
+                .until(() -> isOperationFinished(ksefClient, revokeReferenceNumberOperation, contextAccessToken));
 
         checkRevokePermission(contextAccessToken);
-    }
-
-    private String revokePermission(String operationId, String accessToken) {
-        try {
-            return ksefClient.revokeCommonPermission(operationId, accessToken).getReferenceNumber();
-        } catch (ApiException e) {
-            Assertions.fail(e.getMessage());
-        }
-        return null;
     }
 
     private String checkGrantedPermission(String accessToken) throws ApiException {
@@ -104,8 +96,4 @@ class IndirectPermissionIntegrationTest extends BaseIntegrationTest {
         return response.getReferenceNumber();
     }
 
-    private Boolean isOperationFinish(String referenceNumber, String accessToken) throws ApiException {
-        PermissionStatusInfo operations = ksefClient.permissionOperationStatus(referenceNumber, accessToken);
-        return operations != null && operations.getStatus().getCode() == 200;
-    }
 }

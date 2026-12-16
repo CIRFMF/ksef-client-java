@@ -22,8 +22,6 @@ import pl.akmf.ksef.sdk.client.interfaces.SignatureService;
 import pl.akmf.ksef.sdk.client.interfaces.VerificationLinkService;
 import pl.akmf.ksef.sdk.client.model.ApiException;
 import pl.akmf.ksef.sdk.client.model.auth.AuthOperationStatusResponse;
-import pl.akmf.ksef.sdk.client.model.auth.AuthStatus;
-import pl.akmf.ksef.sdk.client.model.auth.AuthenticationChallengeResponse;
 import pl.akmf.ksef.sdk.client.model.auth.EncryptionMethod;
 import pl.akmf.ksef.sdk.client.model.auth.SignatureResponse;
 import pl.akmf.ksef.sdk.client.model.certificate.SelfSignedCertificate;
@@ -31,14 +29,15 @@ import pl.akmf.ksef.sdk.client.model.xml.AuthTokenRequest;
 import pl.akmf.ksef.sdk.client.model.xml.SubjectIdentifierTypeEnum;
 import pl.akmf.ksef.sdk.util.ExampleApiProperties;
 
-import java.io.FileNotFoundException;
+import pl.akmf.ksef.sdk.utls.ResourceUtils;
 import java.io.IOException;
-import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 
 import static java.util.concurrent.TimeUnit.SECONDS;
 import static org.awaitility.Awaitility.await;
 import static org.springframework.boot.test.context.SpringBootTest.WebEnvironment.RANDOM_PORT;
+import static pl.akmf.ksef.sdk.utls.AuthTestUtils.isAuthProcessReady;
 
 @Testcontainers
 @SpringBootTest(
@@ -48,6 +47,9 @@ import static org.springframework.boot.test.context.SpringBootTest.WebEnvironmen
 @ContextConfiguration(classes = IntegrationConfig.class)
 @EnableAutoConfiguration
 public abstract class BaseIntegrationTest {
+
+    // Maksymalny czas oczekiwania na zakończenie procesu uwierzytelnienia (wspólny dla wszystkich metod auth*)
+    private static final int AUTH_TIMEOUT_SECONDS = 30;
 
     @LocalServerPort
     protected int port;
@@ -98,137 +100,96 @@ public abstract class BaseIntegrationTest {
     }
 
     protected AuthTokensPair authWithCustomNip(String context, String subject, EncryptionMethod encryptionMethod) throws ApiException, JAXBException, IOException {
-        AuthenticationChallengeResponse challenge = ksefClient.getAuthChallenge();
-
         AuthTokenRequest authTokenRequest = new AuthTokenRequestBuilder()
-                .withChallenge(challenge.getChallenge())
+                .withChallenge(newAuthChallenge())
                 .withContextNip(context)
                 .withSubjectType(SubjectIdentifierTypeEnum.CERTIFICATE_SUBJECT)
                 .build();
-
-        String xml = AuthTokenRequestSerializer.authTokenRequestSerializer(authTokenRequest);
 
         SelfSignedCertificate cert = certificateService.getCompanySeal("Kowalski sp. z o.o", "VATPL-" + subject,
                 "Kowalski", encryptionMethod);
 
-        String signedXml = signatureService.sign(xml.getBytes(), cert.certificate(), cert.getPrivateKey());
-
-        SignatureResponse submitAuthTokenResponse = ksefClient.submitAuthTokenRequest(signedXml, false);
-
-        //Czekanie na zakończenie procesu
-        await().atMost(30, SECONDS)
-                .pollInterval(1, SECONDS)
-                .until(() -> isAuthProcessReady(submitAuthTokenResponse.getReferenceNumber(), submitAuthTokenResponse.getAuthenticationToken().getToken()));
-
-        AuthOperationStatusResponse tokenResponse = ksefClient.redeemToken(submitAuthTokenResponse.getAuthenticationToken().getToken());
-
-        return new AuthTokensPair(tokenResponse.getAccessToken().getToken(), tokenResponse.getRefreshToken().getToken());
+        return authenticate(authTokenRequest, cert);
     }
 
     protected AuthTokensPair authWithCustomNip(AuthTokenRequestBuilder authTokenRequestBuilder, SelfSignedCertificate cert) throws ApiException, JAXBException, IOException {
-        AuthenticationChallengeResponse challenge = ksefClient.getAuthChallenge();
-
         AuthTokenRequest authTokenRequest = authTokenRequestBuilder
-                .withChallenge(challenge.getChallenge())
+                .withChallenge(newAuthChallenge())
                 .build();
 
-        String xml = AuthTokenRequestSerializer.authTokenRequestSerializer(authTokenRequest);
-
-        String signedXml = signatureService.sign(xml.getBytes(), cert.certificate(), cert.getPrivateKey());
-
-        SignatureResponse submitAuthTokenResponse = ksefClient.submitAuthTokenRequest(signedXml, false);
-
-        //Czekanie na zakończenie procesu
-        await().pollDelay(Duration.ZERO)
-                .atMost(14, SECONDS)
-                .pollInterval(1, SECONDS)
-                .until(() -> isAuthProcessReady(submitAuthTokenResponse.getReferenceNumber(), submitAuthTokenResponse.getAuthenticationToken().getToken()));
-
-        AuthOperationStatusResponse tokenResponse = ksefClient.redeemToken(submitAuthTokenResponse.getAuthenticationToken().getToken());
-
-        return new AuthTokensPair(tokenResponse.getAccessToken().getToken(), tokenResponse.getRefreshToken().getToken());
+        return authenticate(authTokenRequest, cert);
     }
 
     protected AuthTokensPair authWithCustomPesel(String context, String pesel, EncryptionMethod encryptionMethod) throws ApiException, JAXBException, IOException {
-        AuthenticationChallengeResponse challenge = ksefClient.getAuthChallenge();
-
         AuthTokenRequest authTokenRequest = new AuthTokenRequestBuilder()
-                .withChallenge(challenge.getChallenge())
+                .withChallenge(newAuthChallenge())
                 .withContextNip(context)
                 .withSubjectType(SubjectIdentifierTypeEnum.CERTIFICATE_SUBJECT)
                 .build();
 
-        String xml = AuthTokenRequestSerializer.authTokenRequestSerializer(authTokenRequest);
-
         SelfSignedCertificate cert = certificateService.getPersonalCertificate("M", "B", "PNOPL", pesel, "M B", encryptionMethod);
 
-        String signedXml = signatureService.sign(xml.getBytes(), cert.certificate(), cert.getPrivateKey());
-
-        SignatureResponse submitAuthTokenResponse = ksefClient.submitAuthTokenRequest(signedXml, false);
-
-        //Czekanie na zakończenie procesu
-        await().pollDelay(Duration.ZERO)
-                .atMost(14, SECONDS)
-                .pollInterval(1, SECONDS)
-                .until(() -> isAuthProcessReady(submitAuthTokenResponse.getReferenceNumber(), submitAuthTokenResponse.getAuthenticationToken().getToken()));
-
-        AuthOperationStatusResponse tokenResponse = ksefClient.redeemToken(submitAuthTokenResponse.getAuthenticationToken().getToken());
-
-        return new AuthTokensPair(tokenResponse.getAccessToken().getToken(), tokenResponse.getRefreshToken().getToken());
+        return authenticate(authTokenRequest, cert);
     }
 
     protected AuthTokensPair authAsPeppolProvider(String peppolId) throws ApiException, JAXBException,
             IOException {
-        AuthenticationChallengeResponse challenge = ksefClient.getAuthChallenge();
-
         AuthTokenRequest authTokenRequest = new AuthTokenRequestBuilder()
-                .withChallenge(challenge.getChallenge())
+                .withChallenge(newAuthChallenge())
                 .withPeppolId(peppolId)
                 .withSubjectType(SubjectIdentifierTypeEnum.CERTIFICATE_SUBJECT)
                 .build();
 
-        String xml = AuthTokenRequestSerializer.authTokenRequestSerializer(authTokenRequest);
-
         SelfSignedCertificate cert = certificateService.getCompanySeal("Kowalski sp. z o.o", peppolId, peppolId);
 
-        String signedXml = signatureService.sign(xml.getBytes(), cert.certificate(), cert.getPrivateKey());
-
-        SignatureResponse submitAuthTokenResponse = ksefClient.submitAuthTokenRequest(signedXml, false);
-
-        //Czekanie na zakończenie procesu
-        await().pollDelay(Duration.ZERO)
-                .atMost(14, SECONDS)
-                .pollInterval(1, SECONDS)
-                .until(() -> isAuthProcessReady(submitAuthTokenResponse.getReferenceNumber(), submitAuthTokenResponse.getAuthenticationToken().getToken()));
-
-        AuthOperationStatusResponse tokenResponse = ksefClient.redeemToken(submitAuthTokenResponse.getAuthenticationToken().getToken());
-
-        return new AuthTokensPair(tokenResponse.getAccessToken().getToken(), tokenResponse.getRefreshToken().getToken());
+        return authenticate(authTokenRequest, cert);
     }
 
     protected AuthTokensPair authAsInternalId(String internalId, String identifierValue) throws ApiException, JAXBException,
             IOException {
-        AuthenticationChallengeResponse challenge = ksefClient.getAuthChallenge();
-
         AuthTokenRequest authTokenRequest = new AuthTokenRequestBuilder()
-                .withChallenge(challenge.getChallenge())
+                .withChallenge(newAuthChallenge())
                 .withInternalId(internalId)
                 .withSubjectType(SubjectIdentifierTypeEnum.CERTIFICATE_SUBJECT)
                 .build();
 
+        SelfSignedCertificate cert = certificateService.getPersonalCertificate("A", "R", identifierValue.length() == 11 ? "PNOPL" : "TINPL", identifierValue, "A R");
+
+        return authenticate(authTokenRequest, cert);
+    }
+
+    protected AuthTokensPair authWithSealAsInternalId(String internalId, String nip)
+            throws ApiException, JAXBException, IOException {
+        AuthTokenRequest request = new AuthTokenRequestBuilder()
+                .withChallenge(newAuthChallenge())
+                .withInternalId(internalId)
+                .withSubjectType(SubjectIdentifierTypeEnum.CERTIFICATE_SUBJECT)
+                .build();
+        SelfSignedCertificate cert = certificateService.getCompanySeal("Kowalski sp. z o.o",
+                "VATPL-" + nip, "Kowalski", EncryptionMethod.RSA);
+        return authenticate(request, cert);
+    }
+
+    private String newAuthChallenge() throws ApiException {
+        return ksefClient.getAuthChallenge().getChallenge();
+    }
+
+    /**
+     * Wspólna część uwierzytelnienia: serializuje i podpisuje żądanie, wysyła je, czeka na zakończenie procesu
+     * i wymienia token uwierzytelniający na parę tokenów dostępowych.
+     */
+    private AuthTokensPair authenticate(AuthTokenRequest authTokenRequest, SelfSignedCertificate cert) throws ApiException, JAXBException, IOException {
         String xml = AuthTokenRequestSerializer.authTokenRequestSerializer(authTokenRequest);
 
-        SelfSignedCertificate cert = certificateService.getPersonalCertificate("A", "R",  identifierValue.length() == 11 ? "PNOPL" : "TINPL", identifierValue, "A R");
-
-        String signedXml = signatureService.sign(xml.getBytes(), cert.certificate(), cert.getPrivateKey());
+        String signedXml = signatureService.sign(xml.getBytes(StandardCharsets.UTF_8), cert.certificate(), cert.getPrivateKey());
 
         SignatureResponse submitAuthTokenResponse = ksefClient.submitAuthTokenRequest(signedXml, false);
 
         //Czekanie na zakończenie procesu
         await().pollDelay(Duration.ZERO)
-                .atMost(14, SECONDS)
+                .atMost(AUTH_TIMEOUT_SECONDS, SECONDS)
                 .pollInterval(1, SECONDS)
-                .until(() -> isAuthProcessReady(submitAuthTokenResponse.getReferenceNumber(), submitAuthTokenResponse.getAuthenticationToken().getToken()));
+                .until(() -> isAuthProcessReady(ksefClient, submitAuthTokenResponse.getReferenceNumber(), submitAuthTokenResponse.getAuthenticationToken().getToken()));
 
         AuthOperationStatusResponse tokenResponse = ksefClient.redeemToken(submitAuthTokenResponse.getAuthenticationToken().getToken());
 
@@ -236,19 +197,7 @@ public abstract class BaseIntegrationTest {
     }
 
     protected byte[] readBytesFromPath(String path) throws IOException {
-        byte[] fileBytes;
-        try (InputStream is = BaseIntegrationTest.class.getResourceAsStream(path)) {
-            if (is == null) {
-                throw new FileNotFoundException();
-            }
-            fileBytes = is.readAllBytes();
-        }
-        return fileBytes;
-    }
-
-    private boolean isAuthProcessReady(String referenceNumber, String tempAuthToken) throws ApiException {
-        AuthStatus checkAuthStatus = ksefClient.getAuthStatus(referenceNumber, tempAuthToken);
-        return checkAuthStatus.getStatus().getCode() == 200;
+        return ResourceUtils.readBytesFromPath(path);
     }
 
     public record AuthTokensPair(String accessToken, String refreshToken) {

@@ -878,6 +878,7 @@ public class DefaultCryptographyService implements CryptographyService {
                 .withCommonName(certificateInfo.getCommonName())
                 .withSurname(certificateInfo.getSurname())
                 .withOrganizationName(certificateInfo.getOrganizationName())
+                .withOrganizationalUnitName(certificateInfo.getOrganizationalUnitName())
                 .withOrganizationIdentifier(certificateInfo.getOrganizationIdentifier())
                 .withCountryCode(certificateInfo.getCountryName())
                 .withSerialNumber(certificateInfo.getSerialNumber())

@@ -12,6 +12,10 @@ public enum Url {
     BATCH_SESSION_OPEN("sessions/batch", "batchOpen"),
 
     CERTIFICATE_REVOKE("certificates/{certificateSerialNumber}/revoke", "apiV2CertificatesCertificateSerialNumberRevokePost"),
+    INTERNAL_ID_CREATE("internal-ids", "apiV2InternalIdsPost"),
+    INTERNAL_ID_UPDATE("internal-ids/{internalId}", "apiV2InternalIdsInternalIdPost"),
+    INTERNAL_ID_QUERY("internal-ids/query", "apiV2InternalIdsQueryPost"),
+    TOKEN_LIMITS("tokens/limits", "apiV2TokensLimitsGet"),
     CERTIFICATE_ENROLLMENT_DATA("certificates/enrollments/data", "apiV2CertificatesEnrollmentsDataGet"),
     CERTIFICATE_ENROLLMENT("certificates/enrollments", "apiV2CertificatesEnrollmentsPost"),
     CERTIFICATE_STATUS("certificates/enrollments/{referenceNumber}", "apiV2CertificatesEnrollmentsReferenceNumberGet"),
@@ -96,6 +100,14 @@ public enum Url {
     TOKEN_GENERATE("tokens", "apiV2TokensPost"),
     TOKEN_REVOKE("tokens/{referenceNumber}", "apiV2TokensReferenceNumberDelete"),
     TOKEN_STATUS("tokens/{referenceNumber}", "apiV2TokensReferenceNumberGet"),
+
+    TOKEN_LIST_REV2("tokens/rev2", "apiV2TokenListRev2Get"),
+    TOKEN_GENERATE_REV2("tokens/rev2", "apiV2TokenGenerateRev2Get"),
+    TOKEN_APPROVE("tokens/{referenceNumber}/approve", "apiV2TokenApprovePost"),
+    TOKEN_EXPIRE_APPROVAL("testdata/tokens/{referenceNumber}/expire-approval", "apiV2TokenExpireApprovalPost"),
+    AUTH_TOKEN_STATUS_REV2("auth/rev2/{referenceNumber}", "apiV2AuthTokenStatusRev2Get"),
+    SESSION_ACTIVE_SESSIONS_REV2("auth/sessions/rev2", "apiV2SessionActiveSessionsRev2Get"),
+    TOKEN_STATUS_REV2("tokens/rev2/{referenceNumber}", "apiV2TokenStatusRev2Get"),
 
     LIGHTHOUSE_STATUS("status", "apiV2LighthouseStatusGet"),
     LIGHTHOUSE_MESSAGES("messages", "apiV2LighthouseMessagesGet"),

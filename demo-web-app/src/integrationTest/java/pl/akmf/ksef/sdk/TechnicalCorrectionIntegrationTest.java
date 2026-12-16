@@ -3,32 +3,24 @@ package pl.akmf.ksef.sdk;
 import jakarta.xml.bind.JAXBException;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
-import pl.akmf.ksef.sdk.api.builders.session.OpenOnlineSessionRequestBuilder;
-import pl.akmf.ksef.sdk.api.builders.session.SendInvoiceOnlineSessionRequestBuilder;
 import pl.akmf.ksef.sdk.client.model.ApiException;
 import pl.akmf.ksef.sdk.client.model.session.EncryptionData;
-import pl.akmf.ksef.sdk.client.model.session.FileMetadata;
-import pl.akmf.ksef.sdk.client.model.session.FormCode;
 import pl.akmf.ksef.sdk.client.model.session.SchemaVersion;
 import pl.akmf.ksef.sdk.client.model.session.SessionInvoiceStatusResponse;
 import pl.akmf.ksef.sdk.client.model.session.SessionValue;
 import pl.akmf.ksef.sdk.client.model.session.SystemCode;
-import pl.akmf.ksef.sdk.client.model.session.online.OpenOnlineSessionRequest;
-import pl.akmf.ksef.sdk.client.model.session.online.OpenOnlineSessionResponse;
-import pl.akmf.ksef.sdk.client.model.session.online.SendInvoiceOnlineSessionRequest;
-import pl.akmf.ksef.sdk.client.model.session.online.SendInvoiceResponse;
 import pl.akmf.ksef.sdk.configuration.BaseIntegrationTest;
 import pl.akmf.ksef.sdk.util.IdentifierGeneratorUtils;
 
+import pl.akmf.ksef.sdk.utls.InvoiceTestUtils;
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.LocalDate;
-import java.util.Base64;
-import java.util.UUID;
+import java.util.Map;
 
 import static java.util.concurrent.TimeUnit.SECONDS;
 import static org.awaitility.Awaitility.await;
+import static pl.akmf.ksef.sdk.utls.SessionTestUtils.openOnlineSession;
 
 // Testy end-to-end dla funkcjonalności korekty technicznej faktur w systemie KSeF.
 // Korekta techniczna umożliwia ponowne przesłanie faktury wystawionej w trybie offline,
@@ -58,7 +50,7 @@ class TechnicalCorrectionIntegrationTest extends BaseIntegrationTest {
 
         EncryptionData encryptionData = cryptographyService.getEncryptionData();
 
-        String sessionReferenceNumber = openOnlineSession(encryptionData, SystemCode.FA_3, SchemaVersion.VERSION_1_0E, SessionValue.FA, accessToken);
+        String sessionReferenceNumber = openOnlineSession(ksefClient, encryptionData, SystemCode.FA_3, SchemaVersion.VERSION_1_0E, SessionValue.FA, accessToken);
         // Przygotowanie i wysłanie faktury z błędem semantycznym (data w przyszłości)
         String incorrectInvoiceReferenceNumber = sendInvoiceOnlineSession(contextNip, LocalDate.now().plusDays(2), sessionReferenceNumber, encryptionData, "/xml/invoices/sample/invoice-template_v3.xml", null, accessToken);
 
@@ -104,7 +96,7 @@ class TechnicalCorrectionIntegrationTest extends BaseIntegrationTest {
 
         EncryptionData encryptionData = cryptographyService.getEncryptionData();
 
-        String sessionReferenceNumber = openOnlineSession(encryptionData, SystemCode.FA_3, SchemaVersion.VERSION_1_0E, SessionValue.FA, accessToken);
+        String sessionReferenceNumber = openOnlineSession(ksefClient, encryptionData, SystemCode.FA_3, SchemaVersion.VERSION_1_0E, SessionValue.FA, accessToken);
         // Przygotowanie i wysłanie faktury z błędem semantycznym (data w przyszłości)
         String incorrectInvoiceReferenceNumber = sendInvoiceOnlineSession(contextNip, LocalDate.now().plusDays(2), sessionReferenceNumber, encryptionData, "/xml/invoices/sample/invoice-template_v3.xml", null, accessToken);
 
@@ -123,7 +115,7 @@ class TechnicalCorrectionIntegrationTest extends BaseIntegrationTest {
         // Otwarcie nowej, drugiej sesji dla wysłania korekty technicznej
         EncryptionData encryptionDataSecondSession = cryptographyService.getEncryptionData();
         String accessTokenSecondSession = authWithCustomNip(contextNip, contextNip).accessToken();
-        String sessionReferenceNumberSecondSession = openOnlineSession(encryptionDataSecondSession, SystemCode.FA_3, SchemaVersion.VERSION_1_0E, SessionValue.FA, accessTokenSecondSession);
+        String sessionReferenceNumberSecondSession = openOnlineSession(ksefClient, encryptionDataSecondSession, SystemCode.FA_3, SchemaVersion.VERSION_1_0E, SessionValue.FA, accessTokenSecondSession);
 
         // Wysłanie korekty technicznej z poprawną fakturą
         String technicalCorrectionInvoiceReferenceNumber = sendInvoiceOnlineSession(contextNip, LocalDate.now(), sessionReferenceNumberSecondSession, encryptionDataSecondSession, "/xml/invoices/sample/invoice-template_v3.xml", rejectedInvoiceHash, accessTokenSecondSession);
@@ -138,56 +130,11 @@ class TechnicalCorrectionIntegrationTest extends BaseIntegrationTest {
         ksefClient.closeOnlineSession(sessionReferenceNumberSecondSession, accessTokenSecondSession);
     }
 
-    private String openOnlineSession(EncryptionData encryptionData, SystemCode systemCode,
-                                     SchemaVersion schemaVersion,
-                                     SessionValue value,
-                                     String accessToken) throws ApiException {
-        OpenOnlineSessionRequest request = new OpenOnlineSessionRequestBuilder()
-                .withFormCode(new FormCode(systemCode, schemaVersion, value))
-                .withEncryptionInfo(encryptionData.encryptionInfo())
-                .build();
-
-        OpenOnlineSessionResponse openOnlineSessionResponse = ksefClient.openOnlineSession(request, accessToken);
-        Assertions.assertNotNull(openOnlineSessionResponse);
-        Assertions.assertNotNull(openOnlineSessionResponse.getReferenceNumber());
-        return openOnlineSessionResponse.getReferenceNumber();
-    }
-
     private String sendInvoiceOnlineSession(String nip, LocalDate date, String sessionReferenceNumber, EncryptionData encryptionData,
                                             String path, String hashOfCorrectedInvoice, String accessToken) throws IOException, ApiException {
-        String invoiceTemplate = new String(readBytesFromPath(path), StandardCharsets.UTF_8)
-                .replace("#nip#", nip)
-                .replace("#invoicing_date#",
-                        date.format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd")))
-                .replace("#invoice_number#", UUID.randomUUID().toString());
-
-        byte[] invoice = invoiceTemplate.getBytes(StandardCharsets.UTF_8);
-
-        byte[] encryptedInvoice = cryptographyService.encryptBytesWithAES256(invoice,
-                encryptionData.cipherKey(),
-                encryptionData.cipherIv());
-
-        FileMetadata invoiceMetadata = cryptographyService.getMetaData(invoice);
-        FileMetadata encryptedInvoiceMetadata = cryptographyService.getMetaData(encryptedInvoice);
-
-        SendInvoiceOnlineSessionRequest sendInvoiceOnlineSessionRequest = new SendInvoiceOnlineSessionRequestBuilder()
-                .withInvoiceHash(invoiceMetadata.getHashSHA())
-                .withInvoiceSize(invoiceMetadata.getFileSize())
-                .withEncryptedInvoiceHash(encryptedInvoiceMetadata.getHashSHA())
-                .withEncryptedInvoiceSize(encryptedInvoiceMetadata.getFileSize())
-                .withEncryptedInvoiceContent(Base64.getEncoder().encodeToString(encryptedInvoice))
-                .withOfflineMode(true)
-                .build();
-
-        if (hashOfCorrectedInvoice != null && !hashOfCorrectedInvoice.isBlank()) {
-            sendInvoiceOnlineSessionRequest.setHashOfCorrectedInvoice(hashOfCorrectedInvoice);
-        }
-
-        SendInvoiceResponse sendInvoiceResponse = ksefClient.onlineSessionSendInvoice(sessionReferenceNumber, sendInvoiceOnlineSessionRequest, accessToken);
-        Assertions.assertNotNull(sendInvoiceResponse);
-        Assertions.assertNotNull(sendInvoiceResponse.getReferenceNumber());
-
-        return sendInvoiceResponse.getReferenceNumber();
+        String invoice = InvoiceTestUtils.loadInvoiceTemplate(path, date, Map.of("#nip#", nip));
+        return InvoiceTestUtils.sendInvoiceOnlineSession(ksefClient, cryptographyService, sessionReferenceNumber, encryptionData,
+                invoice, true, hashOfCorrectedInvoice, accessToken).referenceNumber();
     }
 
     private boolean checkInvoiceStatus(String sessionReferenceNumber, String invoiceReferenceNumber, Integer expectedCode, String accessToken) {

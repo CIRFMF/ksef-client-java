@@ -5,7 +5,6 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import pl.akmf.ksef.sdk.api.builders.permission.subunit.SubunitPermissionsGrantRequestBuilder;
 import pl.akmf.ksef.sdk.client.model.ApiException;
-import pl.akmf.ksef.sdk.client.model.permission.PermissionStatusInfo;
 import pl.akmf.ksef.sdk.client.model.permission.search.EntityPermissionsQueryRequest;
 import pl.akmf.ksef.sdk.client.model.permission.search.PersonPermissionsContextIdentifier;
 import pl.akmf.ksef.sdk.client.model.permission.search.QueryEntityPermissionsResponse;
@@ -22,6 +21,7 @@ import java.io.IOException;
 import java.time.Duration;
 
 import static org.awaitility.Awaitility.await;
+import static pl.akmf.ksef.sdk.utls.PermissionTestUtils.isOperationFinished;
 
 class SearchEntityPermissionsIntegrationTest extends BaseIntegrationTest {
 
@@ -68,7 +68,7 @@ class SearchEntityPermissionsIntegrationTest extends BaseIntegrationTest {
         await().pollDelay(Duration.ZERO)
                 .atMost(Duration.ofSeconds(30))
                 .pollInterval(Duration.ofSeconds(5))
-                .until(() -> isPermissionStatusReady(operationGrantNumber, token.accessToken()));
+                .until(() -> isOperationFinished(ksefClient, operationGrantNumber, token.accessToken()));
         authAsInternalId(internalId, nip);
 
         PersonPermissionsContextIdentifier contextIdentifier = new PersonPermissionsContextIdentifier();
@@ -83,8 +83,4 @@ class SearchEntityPermissionsIntegrationTest extends BaseIntegrationTest {
         Assertions.assertTrue(queryEntitiesGrantsAsyncResponse.getPermissions().size() >= 0);
     }
 
-    private Boolean isPermissionStatusReady(String grantReferenceNumber, String accessToken) throws ApiException {
-        PermissionStatusInfo status = ksefClient.permissionOperationStatus(grantReferenceNumber, accessToken);
-        return status != null && status.getStatus().getCode() == 200;
-    }
 }

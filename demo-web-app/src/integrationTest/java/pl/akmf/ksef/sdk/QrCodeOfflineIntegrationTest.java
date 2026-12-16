@@ -39,7 +39,6 @@ import pl.akmf.ksef.sdk.client.model.session.EncryptionData;
 import pl.akmf.ksef.sdk.client.model.session.FileMetadata;
 import pl.akmf.ksef.sdk.client.model.session.FormCode;
 import pl.akmf.ksef.sdk.client.model.session.SchemaVersion;
-import pl.akmf.ksef.sdk.client.model.session.SessionStatusResponse;
 import pl.akmf.ksef.sdk.client.model.session.SessionValue;
 import pl.akmf.ksef.sdk.client.model.session.SystemCode;
 import pl.akmf.ksef.sdk.client.model.session.online.OpenOnlineSessionRequest;
@@ -74,6 +73,10 @@ import java.util.stream.Stream;
 
 import static java.util.concurrent.TimeUnit.SECONDS;
 import static org.awaitility.Awaitility.await;
+import static pl.akmf.ksef.sdk.utls.CertificateTestUtils.getEnrolmentInfo;
+import static pl.akmf.ksef.sdk.utls.CertificateTestUtils.getEnrolmentStatus;
+import static pl.akmf.ksef.sdk.utls.CertificateTestUtils.isEnrolmentStatusReady;
+import static pl.akmf.ksef.sdk.utls.SessionTestUtils.isInvoicesInSessionProcessedIgnoringErrors;
 
 class QrCodeOfflineIntegrationTest extends BaseIntegrationTest {
 
@@ -115,7 +118,7 @@ class QrCodeOfflineIntegrationTest extends BaseIntegrationTest {
         String accessToken = authWithCustomNip(contextNip, contextNip).accessToken();
 
         //Utworzenie Certificate Signing Request (csr) oraz klucz prywatny za pomocą ${encryptionMethod}
-        CertificateEnrollmentsInfoResponse enrollmentInfo = getEnrolmentInfo(accessToken);
+        CertificateEnrollmentsInfoResponse enrollmentInfo = getEnrolmentInfo(ksefClient, accessToken);
         CsrResult csr = EncryptionMethod.RSA.equals(encryptionMethod)
                 ? cryptographyService.generateCsrWithRsa(enrollmentInfo)
                 : cryptographyService.generateCsrWithEcdsa(enrollmentInfo);
@@ -130,9 +133,9 @@ class QrCodeOfflineIntegrationTest extends BaseIntegrationTest {
         await().pollDelay(Duration.ZERO)
                 .atMost(30, SECONDS)
                 .pollInterval(2, SECONDS)
-                .until(() -> isEnrolmentStatusReady(referenceNumber, accessToken));
+                .until(() -> isEnrolmentStatusReady(ksefClient, referenceNumber, accessToken));
 
-        CertificateEnrollmentStatusResponse enrolmentStatus = getEnrolmentStatus(referenceNumber, accessToken);
+        CertificateEnrollmentStatusResponse enrolmentStatus = getEnrolmentStatus(ksefClient, referenceNumber, accessToken);
 
         //Pobranie certyfikatu KSeF
         List<RetrieveCertificatesListItem> certificateList = getCertificateList(enrolmentStatus.getCertificateSerialNumber(), accessToken);
@@ -217,9 +220,9 @@ class QrCodeOfflineIntegrationTest extends BaseIntegrationTest {
         await().pollDelay(Duration.ZERO)
                 .atMost(30, SECONDS)
                 .pollInterval(2, SECONDS)
-                .until(() -> isEnrolmentStatusReady(referenceNumber, accessToken));
+                .until(() -> isEnrolmentStatusReady(ksefClient, referenceNumber, accessToken));
 
-        CertificateEnrollmentStatusResponse enrolmentStatus = getEnrolmentStatus(referenceNumber, accessToken);
+        CertificateEnrollmentStatusResponse enrolmentStatus = getEnrolmentStatus(ksefClient, referenceNumber, accessToken);
         List<RetrieveCertificatesListItem> certificateList = getCertificateList(enrolmentStatus.getCertificateSerialNumber(), accessToken);
         RetrieveCertificatesListItem certificate = certificateList.stream()
                 .filter(c -> CertificateType.OFFLINE.equals(c.getCertificateType()))
@@ -316,15 +319,6 @@ class QrCodeOfflineIntegrationTest extends BaseIntegrationTest {
         checkInvoiceByVerificationUrl(invoiceForOfflineUrl, true);
     }
 
-    private CertificateEnrollmentsInfoResponse getEnrolmentInfo(String accessToken) throws ApiException {
-        CertificateEnrollmentsInfoResponse response = ksefClient.getCertificateEnrollmentInfo(accessToken);
-
-        Assertions.assertNotNull(response);
-        Assertions.assertNotNull(response.getOrganizationIdentifier());
-
-        return response;
-    }
-
     private String sendEnrollment(byte[] csr, CertificateType certificateType, String accessToken) throws ApiException {
         SendCertificateEnrollmentRequest request = new SendCertificateEnrollmentRequestBuilder()
                 .withValidFrom(LocalDateTime.now().minusHours(3).toString())
@@ -337,25 +331,6 @@ class QrCodeOfflineIntegrationTest extends BaseIntegrationTest {
         Assertions.assertNotNull(response);
 
         return response.getReferenceNumber();
-    }
-
-    private Boolean isEnrolmentStatusReady(String referenceNumber, String accessToken) {
-        try {
-            CertificateEnrollmentStatusResponse response =
-                    ksefClient.getCertificateEnrollmentStatus(referenceNumber, accessToken);
-            return response != null &&
-                    response.getStatus().getCode() == 200;
-        } catch (Exception e) {
-            return false;
-        }
-    }
-
-    private CertificateEnrollmentStatusResponse getEnrolmentStatus(String referenceNumber, String accessToken) throws ApiException {
-        CertificateEnrollmentStatusResponse response = ksefClient.getCertificateEnrollmentStatus(referenceNumber, accessToken);
-
-        Assertions.assertNotNull(response);
-        Assertions.assertEquals(200, response.getStatus().getCode());
-        return response;
     }
 
     private List<RetrieveCertificatesListItem> getCertificateList(String certificateSerialNumber, String accessToken) throws ApiException {
@@ -389,7 +364,7 @@ class QrCodeOfflineIntegrationTest extends BaseIntegrationTest {
     private void checkInvoiceByVerificationUrl(String invoiceForOfflineUrl, boolean shouldFindInvoice) throws IOException, InterruptedException {
         String responseBody = makeHttpRequest(invoiceForOfflineUrl);
 
-        String expectedResult = shouldFindInvoice ? "Faktura znajduje się w KSeF" : "Faktura nie została znaleziona w KSeF";
+        String expectedResult = shouldFindInvoice ? "Faktura znajduje si" : "Nie znaleziono faktury";
         Assertions.assertTrue(responseBody.contains(expectedResult));
     }
 
@@ -450,18 +425,7 @@ class QrCodeOfflineIntegrationTest extends BaseIntegrationTest {
         await().pollDelay(Duration.ZERO)
                 .atMost(30, SECONDS)
                 .pollInterval(5, SECONDS)
-                .until(() -> isInvoicesInSessionProcessed(sessionReferenceNumber, accessToken));
-    }
-
-    private boolean isInvoicesInSessionProcessed(String sessionReferenceNumber, String accessToken) {
-        try {
-            SessionStatusResponse statusResponse = ksefClient.getSessionStatus(sessionReferenceNumber, accessToken);
-            return statusResponse != null &&
-                    statusResponse.getSuccessfulInvoiceCount() != null &&
-                    statusResponse.getSuccessfulInvoiceCount() > 0;
-        } catch (Exception e) {
-            return false;
-        }
+                .until(() -> isInvoicesInSessionProcessedIgnoringErrors(ksefClient, sessionReferenceNumber, accessToken));
     }
 
     private PublicKey parseRsaPublicKeyFromPem(byte[] publicKeyPem) throws NoSuchAlgorithmException, InvalidKeySpecException {

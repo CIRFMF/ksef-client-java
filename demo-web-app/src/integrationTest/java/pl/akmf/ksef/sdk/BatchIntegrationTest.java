@@ -3,7 +3,6 @@ package pl.akmf.ksef.sdk;
 import jakarta.xml.bind.JAXBException;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
-import pl.akmf.ksef.sdk.api.builders.batch.OpenBatchSessionRequestBuilder;
 import pl.akmf.ksef.sdk.client.model.ApiException;
 import pl.akmf.ksef.sdk.client.model.exceptions.BadRequestApiError;
 import pl.akmf.ksef.sdk.client.model.exceptions.BadRequestApiException;
@@ -11,34 +10,25 @@ import pl.akmf.ksef.sdk.client.model.exceptions.BadRequestProblemDetails;
 import pl.akmf.ksef.sdk.client.model.session.EncryptionData;
 import pl.akmf.ksef.sdk.client.model.session.EncryptionInfo;
 import pl.akmf.ksef.sdk.client.model.session.FileMetadata;
-import pl.akmf.ksef.sdk.client.model.session.FormCode;
-import pl.akmf.ksef.sdk.client.model.session.SchemaVersion;
 import pl.akmf.ksef.sdk.client.model.session.SessionInvoiceStatusResponse;
 import pl.akmf.ksef.sdk.client.model.session.SessionInvoicesResponse;
 import pl.akmf.ksef.sdk.client.model.session.SessionStatusResponse;
-import pl.akmf.ksef.sdk.client.model.session.SessionValue;
 import pl.akmf.ksef.sdk.client.model.session.SystemCode;
-import pl.akmf.ksef.sdk.client.model.session.batch.BatchFileInfo;
-import pl.akmf.ksef.sdk.client.model.session.batch.BatchFilePartInfo;
 import pl.akmf.ksef.sdk.client.model.session.batch.BatchPartSendingInfo;
-import pl.akmf.ksef.sdk.client.model.session.batch.BatchPartStreamSendingInfo;
 import pl.akmf.ksef.sdk.client.model.session.batch.CompressionType;
 import pl.akmf.ksef.sdk.client.model.session.batch.OpenBatchSessionRequest;
 import pl.akmf.ksef.sdk.client.model.session.batch.OpenBatchSessionResponse;
-import pl.akmf.ksef.sdk.client.model.util.ZipInputStreamWithSize;
 import pl.akmf.ksef.sdk.configuration.BaseIntegrationTest;
 import pl.akmf.ksef.sdk.system.FilesUtil;
 import pl.akmf.ksef.sdk.util.IdentifierGeneratorUtils;
+import pl.akmf.ksef.sdk.utls.BatchTestUtils;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
-import java.time.Duration;
-import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
@@ -46,9 +36,8 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 import java.util.zip.ZipOutputStream;
 
-import static java.util.concurrent.TimeUnit.SECONDS;
-import static org.awaitility.Awaitility.await;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static pl.akmf.ksef.sdk.utls.BatchTestUtils.encryptZipParts;
 
 class BatchIntegrationTest extends BaseIntegrationTest {
     private static final int DEFAULT_NUMBER_OF_PARTS = 2;
@@ -81,7 +70,7 @@ class BatchIntegrationTest extends BaseIntegrationTest {
 
         String sessionReferenceNumber = openBatchSessionAndSendInvoicesParts(contextNip, accessToken, DEFAULT_INVOICES_COUNT, DEFAULT_NUMBER_OF_PARTS);
 
-        closeSession(sessionReferenceNumber, accessToken);
+        ksefClient.closeBatchSession(sessionReferenceNumber, accessToken);
 
         String upoReferenceNumber = getBatchSessionStatus(sessionReferenceNumber, accessToken);
 
@@ -101,7 +90,7 @@ class BatchIntegrationTest extends BaseIntegrationTest {
 
         String sessionReferenceNumber = openBatchSessionAndSendInvoicesPartsStream(contextNip, accessToken, DEFAULT_INVOICES_COUNT, DEFAULT_NUMBER_OF_PARTS);
 
-        closeSession(sessionReferenceNumber, accessToken);
+        ksefClient.closeBatchSession(sessionReferenceNumber, accessToken);
 
         String upoReferenceNumber = getBatchSessionStatus(sessionReferenceNumber, accessToken);
 
@@ -121,7 +110,7 @@ class BatchIntegrationTest extends BaseIntegrationTest {
 
         String sessionReferenceNumber = openBatchSessionAndSendInvoicesParts(contextNip, accessToken, DEFAULT_INVOICES_COUNT, DEFAULT_NUMBER_OF_PARTS, CompressionType.TarGz);
 
-        closeSession(sessionReferenceNumber, accessToken);
+        ksefClient.closeBatchSession(sessionReferenceNumber, accessToken);
 
         String upoReferenceNumber = getBatchSessionStatus(sessionReferenceNumber, accessToken);
 
@@ -143,7 +132,7 @@ class BatchIntegrationTest extends BaseIntegrationTest {
         String unauthorizedNip = IdentifierGeneratorUtils.generateRandomNIP();
         String sessionReferenceNumber = openBatchSessionAndSendInvoicesParts(unauthorizedNip, accessToken, DEFAULT_INVOICES_COUNT, DEFAULT_NUMBER_OF_PARTS);
 
-        closeSession(sessionReferenceNumber, accessToken);
+        ksefClient.closeBatchSession(sessionReferenceNumber, accessToken);
 
         // Kod 445 Błąd weryfikacji, brak poprawnych faktur
         SessionStatusResponse batchSessionStatus = getBatchSessionStatus(sessionReferenceNumber, accessToken, STATUS_CODE_INVALID_INVOICES,
@@ -162,13 +151,13 @@ class BatchIntegrationTest extends BaseIntegrationTest {
 
         String sessionReferenceNumber = openBatchSessionAndSendInvoicesParts(contextNip, accessToken, EXCEEDING_INVOICE_COUNT, partsCount);
 
-        closeSession(sessionReferenceNumber, accessToken);
+        ksefClient.closeBatchSession(sessionReferenceNumber, accessToken);
 
         // Kod 420 Przekroczony limit faktur w sesji
         SessionStatusResponse batchSessionStatus = getBatchSessionStatus(sessionReferenceNumber, accessToken, STATUS_CODE_EXCEEDED_INVOICE_LIMIT,
                 null, null, null);
         Assertions.assertTrue(batchSessionStatus.getStatus().getDetails().get(0)
-                .contains("Przekroczono dopuszczalną liczbę faktur w paczce: '10000'. Liczba faktur w paczce: '10001'."));
+                .contains("Przekroczono dopuszczalną liczbę faktur w paczce: 10000. Liczba faktur w paczce: 10001."));
         Assertions.assertTrue(batchSessionStatus.getStatus().getDescription()
                 .contains("Przekroczony limit faktur w sesji"));
     }
@@ -197,11 +186,11 @@ class BatchIntegrationTest extends BaseIntegrationTest {
         List<byte[]> zipParts = FilesUtil.splitZip(partsCount, zipBytes);
 
         // Encrypt zip parts
-        List<BatchPartSendingInfo> encryptedZipParts = encryptZipParts(zipParts, encryptionData.cipherKey(), encryptionData.cipherIv());
+        List<BatchPartSendingInfo> encryptedZipParts = encryptZipParts(cryptographyService, zipParts, encryptionData.cipherKey(), encryptionData.cipherIv());
 
         // Build request
         // Użycie zmanipulowanych metadanych z fileSize > 5 GiB
-        OpenBatchSessionRequest request = newOpenBatchSessionRequest(zipMetadata, encryptedZipParts, encryptionData);
+        OpenBatchSessionRequest request = BatchTestUtils.newOpenBatchSessionRequest(zipMetadata, encryptedZipParts, encryptionData);
 
         // API KSeF powinno odrzucić żądanie ze względu na przekroczony limit fileSize
         ApiException apiException = assertThrows(ApiException.class, () ->
@@ -239,7 +228,7 @@ class BatchIntegrationTest extends BaseIntegrationTest {
         List<byte[]> zipParts = FilesUtil.splitZip(partsCount, zipBytes);
 
         // Encrypt zip parts
-        List<BatchPartSendingInfo> encryptedZipParts = encryptZipParts(zipParts, encryptionData.cipherKey(), encryptionData.cipherIv());
+        List<BatchPartSendingInfo> encryptedZipParts = encryptZipParts(cryptographyService, zipParts, encryptionData.cipherKey(), encryptionData.cipherIv());
 
         // Build request
         // Użycie zmanipulowanych metadanych z fileSize > 5 GiB
@@ -275,7 +264,7 @@ class BatchIntegrationTest extends BaseIntegrationTest {
         List<byte[]> zipParts = FilesUtil.splitZip(partsCount, paddedZipBytes);
 
         // Encrypt zip parts
-        List<BatchPartSendingInfo> encryptedZipParts = encryptZipParts(zipParts, encryptionData.cipherKey(), encryptionData.cipherIv());
+        List<BatchPartSendingInfo> encryptedZipParts = encryptZipParts(cryptographyService, zipParts, encryptionData.cipherKey(), encryptionData.cipherIv());
 
         // Build request
         OpenBatchSessionRequest request = buildOpenBatchSessionRequest(zipMetadata, encryptedZipParts, encryptionData);
@@ -287,7 +276,7 @@ class BatchIntegrationTest extends BaseIntegrationTest {
 
         boolean closedWithError = false;
         try {
-            closeSession(sessionReferenceNumber, accessToken);
+            ksefClient.closeBatchSession(sessionReferenceNumber, accessToken);
         } catch (ApiException e) {
             closedWithError = true;
         }
@@ -324,7 +313,7 @@ class BatchIntegrationTest extends BaseIntegrationTest {
         List<byte[]> zipParts = FilesUtil.splitZip(DEFAULT_NUMBER_OF_PARTS, zipBytes);
 
         // Encrypt zip parts
-        List<BatchPartSendingInfo> encryptedZipParts = encryptZipParts(zipParts, encryptionData.cipherKey(), encryptionData.cipherIv());
+        List<BatchPartSendingInfo> encryptedZipParts = encryptZipParts(cryptographyService, zipParts, encryptionData.cipherKey(), encryptionData.cipherIv());
 
         // Build request
         OpenBatchSessionRequest request = buildOpenBatchSessionRequest(zipMetadata, encryptedZipParts, encryptionData);
@@ -340,7 +329,7 @@ class BatchIntegrationTest extends BaseIntegrationTest {
         ksefClient.sendBatchParts(response, incompletePartsList);
 
         ApiException apiException = assertThrows(ApiException.class, () ->
-                closeSession(sessionReferenceNumber, accessToken));
+                ksefClient.closeBatchSession(sessionReferenceNumber, accessToken));
         BadRequestApiException badRequestApiException = (BadRequestApiException) apiException;
         BadRequestProblemDetails exceptionResponse = badRequestApiException.getBadRequestProblemDetails();
         Assertions.assertFalse(exceptionResponse.getErrors().isEmpty());
@@ -372,10 +361,10 @@ class BatchIntegrationTest extends BaseIntegrationTest {
         List<byte[]> zipParts = FilesUtil.splitZip(EXCEEDING_PART_COUNT, zipBytes);
 
         // Encrypt zip parts
-        List<BatchPartSendingInfo> encryptedZipParts = encryptZipParts(zipParts, encryptionData.cipherKey(), encryptionData.cipherIv());
+        List<BatchPartSendingInfo> encryptedZipParts = encryptZipParts(cryptographyService, zipParts, encryptionData.cipherKey(), encryptionData.cipherIv());
 
         // Build request
-        OpenBatchSessionRequest request = newOpenBatchSessionRequest(zipMetadata, encryptedZipParts, encryptionData);
+        OpenBatchSessionRequest request = BatchTestUtils.newOpenBatchSessionRequest(zipMetadata, encryptedZipParts, encryptionData);
 
         // API KSeF odrzuca żądanie z przekroczoną liczbą części
         ApiException apiException = assertThrows(ApiException.class, () ->
@@ -411,7 +400,7 @@ class BatchIntegrationTest extends BaseIntegrationTest {
         List<byte[]> zipParts = FilesUtil.splitZip(EXCEEDING_PART_COUNT, zipBytes);
 
         // Encrypt zip parts
-        List<BatchPartSendingInfo> encryptedZipParts = encryptZipParts(zipParts, encryptionData.cipherKey(), encryptionData.cipherIv());
+        List<BatchPartSendingInfo> encryptedZipParts = encryptZipParts(cryptographyService, zipParts, encryptionData.cipherKey(), encryptionData.cipherIv());
 
         // Build request
         // API KSeF odrzuca żądanie z przekroczoną liczbą części
@@ -441,7 +430,7 @@ class BatchIntegrationTest extends BaseIntegrationTest {
         List<byte[]> zipParts = FilesUtil.splitZip(DEFAULT_NUMBER_OF_PARTS, zipBytes);
 
         // Encrypt zip parts
-        List<BatchPartSendingInfo> encryptedZipParts = encryptZipParts(zipParts, encryptionData.cipherKey(), encryptionData.cipherIv());
+        List<BatchPartSendingInfo> encryptedZipParts = encryptZipParts(cryptographyService, zipParts, encryptionData.cipherKey(), encryptionData.cipherIv());
 
         EncryptionInfo corruptedEncryptionInfo = new EncryptionInfo();
         // Podmiana prawidłowego klucza zaszyfrowanego RSA na losowe dane
@@ -464,7 +453,7 @@ class BatchIntegrationTest extends BaseIntegrationTest {
 
         ksefClient.sendBatchParts(response, encryptedZipParts);
 
-        closeSession(sessionReferenceNumber, accessToken);
+        ksefClient.closeBatchSession(sessionReferenceNumber, accessToken);
 
         // Kod 415 Błąd odszyfrowania dostarczonego klucza
         SessionStatusResponse batchSessionStatus = getBatchSessionStatus(sessionReferenceNumber, accessToken, STATUS_CODE_INVALID_ENCRYPTION_KEY,
@@ -496,7 +485,7 @@ class BatchIntegrationTest extends BaseIntegrationTest {
         List<byte[]> zipParts = FilesUtil.splitZip(DEFAULT_NUMBER_OF_PARTS, zipBytes);
 
         // Encrypt zip parts
-        List<BatchPartSendingInfo> encryptedZipParts = encryptZipParts(zipParts, encryptionData.cipherKey(), encryptionData.cipherIv());
+        List<BatchPartSendingInfo> encryptedZipParts = encryptZipParts(cryptographyService, zipParts, encryptionData.cipherKey(), encryptionData.cipherIv());
 
         // Celowe uszkodzenie zaszyfrowanych danych poprzez inwersję bitów w środkowej pozycji
         // To symuluje uszkodzenie podczas transmisji lub manipulację danymi
@@ -519,7 +508,7 @@ class BatchIntegrationTest extends BaseIntegrationTest {
 
         ksefClient.sendBatchParts(response, encryptedZipParts);
 
-        closeSession(sessionReferenceNumber, accessToken);
+        ksefClient.closeBatchSession(sessionReferenceNumber, accessToken);
 
         // Kod 405 Błąd weryfikacji poprawności dostarczonych elementów paczki
         SessionStatusResponse batchSessionStatus = getBatchSessionStatus(sessionReferenceNumber, accessToken, STATUS_CODE_DECRYPTION_ERROR,
@@ -551,7 +540,7 @@ class BatchIntegrationTest extends BaseIntegrationTest {
         List<byte[]> zipParts = FilesUtil.splitZip(DEFAULT_NUMBER_OF_PARTS, zipBytes);
 
         // Encrypt zip parts
-        List<BatchPartSendingInfo> encryptedZipParts = encryptZipParts(zipParts, encryptionData.cipherKey(), encryptionData.cipherIv());
+        List<BatchPartSendingInfo> encryptedZipParts = encryptZipParts(cryptographyService, zipParts, encryptionData.cipherKey(), encryptionData.cipherIv());
 
         EncryptionInfo corruptedEncryptionInfo = new EncryptionInfo();
         // Generowanie losowego IV zamiast użycia tego, który wykorzystano przy szyfrowaniu
@@ -573,7 +562,7 @@ class BatchIntegrationTest extends BaseIntegrationTest {
 
         ksefClient.sendBatchParts(response, encryptedZipParts);
 
-        closeSession(sessionReferenceNumber, accessToken);
+        ksefClient.closeBatchSession(sessionReferenceNumber, accessToken);
 
         // Kod 430 Błąd dekompresji pierwotnego archiwum
         SessionStatusResponse batchSessionStatusResponse = getBatchSessionStatus(sessionReferenceNumber, accessToken, STATUS_CODE_INVALID_INITIALIZATION_VECTOR,
@@ -613,26 +602,8 @@ class BatchIntegrationTest extends BaseIntegrationTest {
     private SessionStatusResponse getBatchSessionStatus(String referenceNumber, String accessToken, int expectedStatusCode,
                                                         Integer expectedInvoiceCount, Integer expectedSuccessfulInvoiceCount,
                                                         Integer expectedFailedInvoicesCount) throws ApiException {
-        await().pollDelay(Duration.ZERO)
-                .atMost(30, SECONDS)
-                .pollInterval(2, SECONDS)
-                .until(() -> {
-                    SessionStatusResponse response = ksefClient.getSessionStatus(referenceNumber, accessToken);
-                    return response.getStatus().getCode() == expectedStatusCode;
-                });
-
-        SessionStatusResponse response = ksefClient.getSessionStatus(referenceNumber, accessToken);
-
-        Assertions.assertNotNull(response);
-        Assertions.assertEquals(expectedInvoiceCount, response.getInvoiceCount());
-        Assertions.assertEquals(expectedSuccessfulInvoiceCount, response.getSuccessfulInvoiceCount());
-        Assertions.assertEquals(expectedFailedInvoicesCount, response.getFailedInvoiceCount());
-
-        return response;
-    }
-
-    private void closeSession(String referenceNumber, String accessToken) throws ApiException {
-        ksefClient.closeBatchSession(referenceNumber, accessToken);
+        return BatchTestUtils.waitForBatchSessionStatus(ksefClient, referenceNumber, accessToken, expectedStatusCode,
+                expectedInvoiceCount, expectedSuccessfulInvoiceCount, expectedFailedInvoicesCount, 30);
     }
 
     private String openBatchSessionAndSendInvoicesParts(String context, String accessToken, int invoicesCount, int partsCount) throws IOException, ApiException {
@@ -646,32 +617,8 @@ class BatchIntegrationTest extends BaseIntegrationTest {
 
         Map<String, byte[]> invoicesInMemory = FilesUtil.generateInvoicesInMemory(invoicesCount, context, invoice);
 
-        byte[] packedFilesBytes;
-        if (compressionType == null || compressionType == CompressionType.Zip) {
-            byte[] zipBytes = FilesUtil.createZip(invoicesInMemory);
-            packedFilesBytes = zipBytes;
-        } else {
-            byte[] tarGzBytes = FilesUtil.createTarGz(invoicesInMemory);
-            packedFilesBytes = tarGzBytes;
-        }
-
-        // get ZIP metadata (before crypto)
-        FileMetadata packedFilesMetadata = cryptographyService.getMetaData(packedFilesBytes);
-
-        List<byte[]> packedFilesParts = FilesUtil.splitZip(partsCount, packedFilesBytes);
-
-        // Encrypt zip parts
-        List<BatchPartSendingInfo> encryptedPackedFilesParts = encryptZipParts(packedFilesParts, encryptionData.cipherKey(), encryptionData.cipherIv());
-
-        // Build request
-        OpenBatchSessionRequest request = buildOpenBatchSessionRequest(packedFilesMetadata, encryptedPackedFilesParts, encryptionData, compressionType);
-
-        OpenBatchSessionResponse response = ksefClient.openBatchSession(request, accessToken);
-        Assertions.assertNotNull(response.getReferenceNumber());
-
-        ksefClient.sendBatchParts(response, encryptedPackedFilesParts);
-
-        return response.getReferenceNumber();
+        return BatchTestUtils.openBatchSessionAndSendParts(ksefClient, cryptographyService, SystemCode.FA_2, invoicesInMemory, partsCount,
+                compressionType, encryptionData, accessToken);
     }
 
     // Dodaje wypełnienie (padding) do archiwum ZIP, aby osiągnąć minimalny wymagany rozmiar.
@@ -731,40 +678,8 @@ class BatchIntegrationTest extends BaseIntegrationTest {
 
         Map<String, byte[]> invoicesInMemory = FilesUtil.generateInvoicesInMemory(invoicesCount, context, invoice);
 
-        ZipInputStreamWithSize zipInputStreamWithSize = FilesUtil.createZipInputStream(invoicesInMemory);
-        InputStream zipInputStream = zipInputStreamWithSize.getInputStream();
-        int zipLength = zipInputStreamWithSize.getZipLength();
-
-        // get ZIP metadata (before crypto)
-        FileMetadata zipMetadata = cryptographyService.getMetaData(zipInputStream);
-        zipInputStream.reset();
-
-        List<BatchPartStreamSendingInfo> encryptedStreamParts = FilesUtil.splitAndEncryptZipStream(zipInputStream, invoicesPartCount, zipLength, encryptionData.cipherKey(),
-                encryptionData.cipherIv(), cryptographyService);
-
-        // Build request
-        OpenBatchSessionRequest request = buildOpenBatchSessionRequestForStream(zipMetadata, encryptedStreamParts, encryptionData);
-
-        OpenBatchSessionResponse response = ksefClient.openBatchSession(request, accessToken);
-        Assertions.assertNotNull(response.getReferenceNumber());
-
-        ksefClient.sendBatchPartsWithStream(response, encryptedStreamParts);
-
-        return response.getReferenceNumber();
-    }
-
-    private List<BatchPartSendingInfo> encryptZipParts(List<byte[]> packedFilesParts, byte[] cipherKey, byte[] cipherIv) {
-        List<BatchPartSendingInfo> encryptedPackedFilesParts = new ArrayList<>();
-        for (int i = 0; i < packedFilesParts.size(); i++) {
-            byte[] encryptedPackedFilesPart = cryptographyService.encryptBytesWithAES256(
-                    packedFilesParts.get(i),
-                    cipherKey,
-                    cipherIv
-            );
-            FileMetadata packedFilesPartMetadata = cryptographyService.getMetaData(encryptedPackedFilesPart);
-            encryptedPackedFilesParts.add(new BatchPartSendingInfo(encryptedPackedFilesPart, packedFilesPartMetadata, (i + 1)));
-        }
-        return encryptedPackedFilesParts;
+        return BatchTestUtils.openBatchSessionAndSendStreamParts(ksefClient, cryptographyService, SystemCode.FA_2, invoicesInMemory,
+                invoicesPartCount, encryptionData, accessToken).getReferenceNumber();
     }
 
     private OpenBatchSessionRequest buildOpenBatchSessionRequest(FileMetadata packedFilesMetadata, List<BatchPartSendingInfo> encryptedZipParts, EncryptionData encryptionData) {
@@ -772,72 +687,6 @@ class BatchIntegrationTest extends BaseIntegrationTest {
     }
 
     private OpenBatchSessionRequest buildOpenBatchSessionRequest(FileMetadata packedFilesMetadata, List<BatchPartSendingInfo> encryptedZipParts, EncryptionData encryptionData, CompressionType compressionType) {
-        OpenBatchSessionRequestBuilder builder = OpenBatchSessionRequestBuilder.create()
-                .withFormCode(SystemCode.FA_2, SchemaVersion.VERSION_1_0E, SessionValue.FA)
-                .withOfflineMode(false)
-                .withBatchFile(packedFilesMetadata.getFileSize(), packedFilesMetadata.getHashSHA(), compressionType);
-
-        for (int i = 0; i < encryptedZipParts.size(); i++) {
-            BatchPartSendingInfo part = encryptedZipParts.get(i);
-            builder = builder.addBatchFilePart(i + 1,
-                    part.getMetadata().getFileSize(), part.getMetadata().getHashSHA());
-        }
-
-        return builder.endBatchFile()
-                .withEncryption(
-                        encryptionData.encryptionInfo().getEncryptedSymmetricKey(),
-                        encryptionData.encryptionInfo().getInitializationVector(),
-                        encryptionData.encryptionInfo().getPublicKeyId()
-                )
-                .build();
-    }
-
-    private OpenBatchSessionRequest newOpenBatchSessionRequest(FileMetadata packedFilesMetadata, List<BatchPartSendingInfo> encryptedZipParts, EncryptionData encryptionData) {
-        BatchFileInfo batchFile = new BatchFileInfo();
-        batchFile.setFileSize(packedFilesMetadata.getFileSize());
-        batchFile.setFileHash(packedFilesMetadata.getHashSHA());
-        List<BatchFilePartInfo> parts = new ArrayList<>();
-        for (int i = 0; i < encryptedZipParts.size(); i++) {
-            BatchPartSendingInfo part = encryptedZipParts.get(i);
-            BatchFilePartInfo batchFilePartInfo = new BatchFilePartInfo();
-            batchFilePartInfo.setOrdinalNumber(i + 1);
-            batchFilePartInfo.setFileSize(part.getMetadata().getFileSize());
-            batchFilePartInfo.setFileHash(part.getMetadata().getHashSHA());
-            parts.add(batchFilePartInfo);
-        }
-
-        batchFile.setFileParts(parts);
-        batchFile.setCompressionType(CompressionType.TarGz);
-        OpenBatchSessionRequest openBatchSessionRequest = new OpenBatchSessionRequest();
-        openBatchSessionRequest.setFormCode(new FormCode(SystemCode.FA_2, SchemaVersion.VERSION_1_0E, SessionValue.FA));
-        openBatchSessionRequest.setBatchFile(batchFile);
-        openBatchSessionRequest.setEncryption(new EncryptionInfo(
-                encryptionData.encryptionInfo().getEncryptedSymmetricKey(),
-                encryptionData.encryptionInfo().getInitializationVector(),
-                encryptionData.encryptionInfo().getPublicKeyId()
-        ));
-        openBatchSessionRequest.setOfflineMode(false);
-
-        return openBatchSessionRequest;
-    }
-
-    private OpenBatchSessionRequest buildOpenBatchSessionRequestForStream(FileMetadata zipMetadata, List<BatchPartStreamSendingInfo> encryptedZipParts, EncryptionData encryptionData) {
-        OpenBatchSessionRequestBuilder builder = OpenBatchSessionRequestBuilder.create()
-                .withFormCode(SystemCode.FA_2, SchemaVersion.VERSION_1_0E, SessionValue.FA)
-                .withOfflineMode(false)
-                .withBatchFile(zipMetadata.getFileSize(), zipMetadata.getHashSHA(), CompressionType.Zip);
-
-        for (int i = 0; i < encryptedZipParts.size(); i++) {
-            BatchPartStreamSendingInfo part = encryptedZipParts.get(i);
-            builder = builder.addBatchFilePart(i + 1,
-                    part.getMetadata().getFileSize(), part.getMetadata().getHashSHA());
-        }
-
-        return builder.endBatchFile()
-                .withEncryption(
-                        encryptionData.encryptionInfo().getEncryptedSymmetricKey(),
-                        encryptionData.encryptionInfo().getInitializationVector()
-                )
-                .build();
+        return BatchTestUtils.buildOpenBatchSessionRequest(SystemCode.FA_2, packedFilesMetadata, encryptedZipParts, encryptionData, compressionType);
     }
 }

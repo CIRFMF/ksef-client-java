@@ -21,7 +21,7 @@ public class AuthStatus {
     /**
      * Metoda uwierzytelnienia.
      */
-    @Deprecated(since = "planowane wycofanie: 2026-11-16")
+    @Deprecated(since = "koniec wsparcia endpointu: 2027-06-15")
     private AuthenticationMethod authenticationMethod;
 
     /**

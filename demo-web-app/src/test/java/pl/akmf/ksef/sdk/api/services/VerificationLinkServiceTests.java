@@ -5,6 +5,7 @@ import pl.akmf.ksef.sdk.api.builders.certificate.CertificateBuilders;
 import pl.akmf.ksef.sdk.client.interfaces.VerificationLinkService;
 import pl.akmf.ksef.sdk.client.model.certificate.SelfSignedCertificate;
 import pl.akmf.ksef.sdk.client.model.qrcode.ContextIdentifierType;
+import pl.akmf.ksef.sdk.client.model.util.RegexPatterns;
 import pl.akmf.ksef.sdk.system.SystemKSeFSDKException;
 
 import java.net.URI;
@@ -72,7 +73,7 @@ class VerificationLinkServiceTests {
         URI uri = URI.create(url);
         String[] segments = uri.getPath().split("/");
         String signedUrl = URLEncoder.encode(segments[segments.length - 1], StandardCharsets.UTF_8);
-        assertTrue(signedUrl.matches("^[A-Za-z0-9_%-]+$"), "Signed URL does not match expected Base64 URL-safe pattern");
+        assertTrue(RegexPatterns.SignedUrlPattern.isMatch(signedUrl), "Signed URL does not match expected Base64 URL-safe pattern");
     }
 
     @Test

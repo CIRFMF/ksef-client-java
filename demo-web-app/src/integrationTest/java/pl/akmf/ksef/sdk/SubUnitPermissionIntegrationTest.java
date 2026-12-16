@@ -7,8 +7,6 @@ import pl.akmf.ksef.sdk.api.builders.invoices.InvoiceQueryFiltersBuilder;
 import pl.akmf.ksef.sdk.api.builders.permission.person.GrantPersonPermissionsRequestBuilder;
 import pl.akmf.ksef.sdk.api.builders.permission.subunit.SubunitPermissionsGrantRequestBuilder;
 import pl.akmf.ksef.sdk.api.builders.permission.subunit.SubunitPermissionsQueryRequestBuilder;
-import pl.akmf.ksef.sdk.api.builders.session.OpenOnlineSessionRequestBuilder;
-import pl.akmf.ksef.sdk.api.builders.session.SendInvoiceOnlineSessionRequestBuilder;
 import pl.akmf.ksef.sdk.client.model.ApiException;
 import pl.akmf.ksef.sdk.client.model.invoice.InvoiceMetadata;
 import pl.akmf.ksef.sdk.client.model.invoice.InvoiceQueryDateRange;
@@ -17,7 +15,6 @@ import pl.akmf.ksef.sdk.client.model.invoice.InvoiceQueryFilters;
 import pl.akmf.ksef.sdk.client.model.invoice.InvoiceQuerySubjectType;
 import pl.akmf.ksef.sdk.client.model.invoice.QueryInvoiceMetadataResponse;
 import pl.akmf.ksef.sdk.client.model.permission.OperationResponse;
-import pl.akmf.ksef.sdk.client.model.permission.PermissionStatusInfo;
 import pl.akmf.ksef.sdk.client.model.permission.person.GrantPersonPermissionsRequest;
 import pl.akmf.ksef.sdk.client.model.permission.person.PersonPermissionPersonById;
 import pl.akmf.ksef.sdk.client.model.permission.person.PersonPermissionSubjectDetails;
@@ -39,17 +36,9 @@ import pl.akmf.ksef.sdk.client.model.permission.subunit.SubjectIdentifier;
 import pl.akmf.ksef.sdk.client.model.permission.subunit.SubunitPermissionsGrantRequest;
 import pl.akmf.ksef.sdk.client.model.permission.subunit.SubunitSubjectDetails;
 import pl.akmf.ksef.sdk.client.model.session.EncryptionData;
-import pl.akmf.ksef.sdk.client.model.session.FileMetadata;
-import pl.akmf.ksef.sdk.client.model.session.FormCode;
 import pl.akmf.ksef.sdk.client.model.session.SchemaVersion;
-import pl.akmf.ksef.sdk.client.model.session.SessionInvoiceStatusResponse;
-import pl.akmf.ksef.sdk.client.model.session.SessionStatusResponse;
 import pl.akmf.ksef.sdk.client.model.session.SessionValue;
 import pl.akmf.ksef.sdk.client.model.session.SystemCode;
-import pl.akmf.ksef.sdk.client.model.session.online.OpenOnlineSessionRequest;
-import pl.akmf.ksef.sdk.client.model.session.online.OpenOnlineSessionResponse;
-import pl.akmf.ksef.sdk.client.model.session.online.SendInvoiceOnlineSessionRequest;
-import pl.akmf.ksef.sdk.client.model.session.online.SendInvoiceResponse;
 import pl.akmf.ksef.sdk.client.model.testdata.SubjectTypeTestData;
 import pl.akmf.ksef.sdk.client.model.testdata.Subunit;
 import pl.akmf.ksef.sdk.client.model.testdata.TestDataSubjectCreateRequest;
@@ -57,18 +46,22 @@ import pl.akmf.ksef.sdk.client.model.util.SortOrder;
 import pl.akmf.ksef.sdk.configuration.BaseIntegrationTest;
 import pl.akmf.ksef.sdk.util.IdentifierGeneratorUtils;
 
+import pl.akmf.ksef.sdk.utls.InvoiceTestUtils;
+import pl.akmf.ksef.sdk.utls.SessionTestUtils;
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
-import java.util.Base64;
 import java.util.List;
-import java.util.Objects;
-import java.util.UUID;
+import java.util.Map;
 
 import static java.util.concurrent.TimeUnit.SECONDS;
 import static org.awaitility.Awaitility.await;
+import static pl.akmf.ksef.sdk.utls.PermissionTestUtils.grantSubunitPermissions;
+import static pl.akmf.ksef.sdk.utls.PermissionTestUtils.isOperationFinishedIgnoringErrors;
+import static pl.akmf.ksef.sdk.utls.PermissionTestUtils.revokeCommonPermission;
+import static pl.akmf.ksef.sdk.utls.SessionTestUtils.isInvoicesInSessionProcessed;
+import static pl.akmf.ksef.sdk.utls.SessionTestUtils.waitForStoringInvoice;
 
 class SubUnitPermissionIntegrationTest extends BaseIntegrationTest {
 
@@ -95,7 +88,7 @@ class SubUnitPermissionIntegrationTest extends BaseIntegrationTest {
         await().pollDelay(Duration.ZERO)
                 .atMost(Duration.ofSeconds(30))
                 .pollInterval(Duration.ofSeconds(5))
-                .until(() -> isPermissionStatusReady(grantReferenceNumber, unitAccessToken));
+                .until(() -> isOperationFinishedIgnoringErrors(ksefClient, grantReferenceNumber, unitAccessToken));
 
         //Uwierzytelnia w kontekście jednostki głównej jako jednostka podrzędna przy użyciu certyfikatu osobistego.
         String subunitAccessToken = authWithCustomNip(unitNip, subUnitNip).accessToken();
@@ -106,7 +99,7 @@ class SubUnitPermissionIntegrationTest extends BaseIntegrationTest {
         await().pollDelay(Duration.ZERO)
                 .atMost(Duration.ofSeconds(30))
                 .pollInterval(Duration.ofSeconds(5))
-                .until(() -> isPermissionStatusReady(operationGrantNumber, subunitAccessToken));
+                .until(() -> isOperationFinishedIgnoringErrors(ksefClient, operationGrantNumber, subunitAccessToken));
 
         //Wyszukaj uprawnienia nadane administratorowi jednostki podrzędnej
         List<SubunitPermission> subUnitPermission = searchGrantedRole(subunitAccessToken);
@@ -117,12 +110,12 @@ class SubUnitPermissionIntegrationTest extends BaseIntegrationTest {
         Assertions.assertNotNull(subordinateEntities);
 
         //Cofnij uprawnienia nadane administratorowi jednostki podrzędnej
-        String revokeOperationReferenceNumber = revokePermission(subUnitPermission.getFirst().getId(), subunitAccessToken);
+        String revokeOperationReferenceNumber = revokeCommonPermission(ksefClient, subUnitPermission.getFirst().getId(), subunitAccessToken);
 
         await().pollDelay(Duration.ZERO)
                 .atMost(Duration.ofSeconds(30))
                 .pollInterval(Duration.ofSeconds(5))
-                .until(() -> isPermissionStatusReady(revokeOperationReferenceNumber, subunitAccessToken));
+                .until(() -> isOperationFinishedIgnoringErrors(ksefClient, revokeOperationReferenceNumber, subunitAccessToken));
     }
 
     // Nadanie uprawnień jednostce podrzędnej (przedszkolu) oraz dyrektorowi tej jednostki
@@ -145,11 +138,11 @@ class SubUnitPermissionIntegrationTest extends BaseIntegrationTest {
         await().pollDelay(Duration.ZERO)
                 .atMost(50, SECONDS)
                 .pollInterval(5, SECONDS)
-                .until(() -> isInvoicesInSessionProcessed(invoiceCreatorSessionReferenceNumber, invoiceCreatorAuthToken));
+                .until(() -> isInvoicesInSessionProcessed(ksefClient, invoiceCreatorSessionReferenceNumber, invoiceCreatorAuthToken));
         await().pollDelay(Duration.ZERO)
                 .atMost(50, SECONDS)
                 .pollInterval(5, SECONDS)
-                .until(() -> waitForStoringInvoice(invoiceCreatorSessionReferenceNumber, invoiceReferenceNumber, invoiceCreatorAuthToken));
+                .until(() -> waitForStoringInvoice(ksefClient, invoiceCreatorSessionReferenceNumber, invoiceReferenceNumber, invoiceCreatorAuthToken));
 
         // --- Etap 2: Gmina nadaje uprawnienia dyrektorowi przedszkola do zarządzania uprawnieniami w kontekście przedszkola---
         String municipalOfficeAuthToken = authWithCustomNip(municipalOfficeNip, municipalOfficeNip).accessToken();
@@ -166,11 +159,11 @@ class SubUnitPermissionIntegrationTest extends BaseIntegrationTest {
                         )
                 )
                 .build();
-        String grantReferenceNumber = grantPermissionSubunit(grantSubUnitRequest, municipalOfficeAuthToken);
+        String grantReferenceNumber = grantSubunitPermissions(ksefClient, grantSubUnitRequest, municipalOfficeAuthToken);
         await().pollDelay(Duration.ZERO)
                 .atMost(Duration.ofSeconds(30))
                 .pollInterval(Duration.ofSeconds(5))
-                .until(() -> isPermissionStatusReady(grantReferenceNumber, municipalOfficeAuthToken));
+                .until(() -> isOperationFinishedIgnoringErrors(ksefClient, grantReferenceNumber, municipalOfficeAuthToken));
 
         // --- Etap 3: dyrektor w kontekście przedszkola nadaje sobie prawo do odczytu faktur ---
         AuthTokensPair kindergartenAuthResult = authAsInternalId(kindergartenId, directorPesel);
@@ -191,7 +184,7 @@ class SubUnitPermissionIntegrationTest extends BaseIntegrationTest {
         await().pollDelay(Duration.ZERO)
                 .atMost(Duration.ofSeconds(30))
                 .pollInterval(Duration.ofSeconds(5))
-                .until(() -> isPermissionStatusReady(grantInvReadReferenceNumber, kindergartenAuthToken));
+                .until(() -> isOperationFinishedIgnoringErrors(ksefClient, grantInvReadReferenceNumber, kindergartenAuthToken));
 
         // --- Etap 4: Dyrektor przedszkola wyszukuje faktury ---
         String refreshedAccessTokenResponse = refreshAccessToken(kindergartenAuthResult.refreshToken());
@@ -233,7 +226,7 @@ class SubUnitPermissionIntegrationTest extends BaseIntegrationTest {
         await().pollDelay(Duration.ZERO)
                 .atMost(Duration.ofSeconds(30))
                 .pollInterval(Duration.ofSeconds(5))
-                .until(() -> isPermissionStatusReady(grantReferenceNumber, parentAccessToken));
+                .until(() -> isOperationFinishedIgnoringErrors(ksefClient, grantReferenceNumber, parentAccessToken));
 
         // Act: uwierzytelnienie jako jednostka podrzędna w kontekście jednostki nadrzędnej (certyfikat osobisty)
         String subunitAccessToken = authWithCustomNip(vatGroupNip, subunitNip).accessToken();
@@ -245,7 +238,7 @@ class SubUnitPermissionIntegrationTest extends BaseIntegrationTest {
         await().pollDelay(Duration.ZERO)
                 .atMost(Duration.ofSeconds(30))
                 .pollInterval(Duration.ofSeconds(5))
-                .until(() -> isPermissionStatusReady(operationGrantNumber, subunitAccessToken));
+                .until(() -> isOperationFinishedIgnoringErrors(ksefClient, operationGrantNumber, subunitAccessToken));
 
         // Act: jako jednostka nadrzędna pobierz listę uprawnień w jednostkach podrzędnych
         SubunitPermissionsQueryRequest queryRequest = new SubunitPermissionsQueryRequestBuilder()
@@ -265,12 +258,12 @@ class SubUnitPermissionIntegrationTest extends BaseIntegrationTest {
 
         // Act: cofnięcie nadanych uprawnień (jako jednostka nadrzędna)
         permissions.forEach(e -> {
-            String revokeOperationReferenceNumber = revokePermission(e.getId(), parentAccessToken);
+            String revokeOperationReferenceNumber = revokeCommonPermission(ksefClient, e.getId(), parentAccessToken);
 
             await().pollDelay(Duration.ZERO)
                     .atMost(30, SECONDS)
                     .pollInterval(2, SECONDS)
-                    .until(() -> isPermissionStatusReady(revokeOperationReferenceNumber, parentAccessToken));
+                    .until(() -> isOperationFinishedIgnoringErrors(ksefClient, revokeOperationReferenceNumber, parentAccessToken));
         });
     }
 
@@ -293,15 +286,6 @@ class SubUnitPermissionIntegrationTest extends BaseIntegrationTest {
         SubordinateEntityRolesQueryResponse response = ksefClient.searchSubordinateEntityInvoiceRoles(queryRequest, 0, 10, unitAccessToken);
 
         return response.getRoles();
-    }
-
-    private Boolean isPermissionStatusReady(String grantReferenceNumber, String accessToken) {
-        try {
-            PermissionStatusInfo status = ksefClient.permissionOperationStatus(grantReferenceNumber, accessToken);
-            return status != null && status.getStatus().getCode() == 200;
-        } catch (ApiException e) {
-            return false;
-        }
     }
 
     private List<SubunitPermission> searchGrantedRole(String accessToken) throws ApiException {
@@ -355,90 +339,19 @@ class SubUnitPermissionIntegrationTest extends BaseIntegrationTest {
                 )
                 .build();
 
-        return grantPermissionSubunit(request, accessToken);
-    }
-
-    private String grantPermissionSubunit(SubunitPermissionsGrantRequest request, String accessToken) throws ApiException {
-        OperationResponse response = ksefClient.grantsPermissionSubUnit(request, accessToken);
-        Assertions.assertNotNull(response);
-        return response.getReferenceNumber();
-    }
-
-    private String revokePermission(String operationId, String accessToken) {
-        try {
-            return ksefClient.revokeCommonPermission(operationId, accessToken).getReferenceNumber();
-        } catch (ApiException e) {
-            Assertions.fail(e.getMessage());
-        }
-        return null;
+        return grantSubunitPermissions(ksefClient, request, accessToken);
     }
 
     private String openOnlineSession(EncryptionData encryptionData, String accessToken) throws ApiException {
-        OpenOnlineSessionRequest request = new OpenOnlineSessionRequestBuilder()
-                .withFormCode(new FormCode(SystemCode.FA_3, SchemaVersion.VERSION_1_0E, SessionValue.FA))
-                .withEncryptionInfo(encryptionData.encryptionInfo())
-                .build();
-
-        OpenOnlineSessionResponse openOnlineSessionResponse = ksefClient.openOnlineSession(request, accessToken);
-        Assertions.assertNotNull(openOnlineSessionResponse);
-        Assertions.assertNotNull(openOnlineSessionResponse.getReferenceNumber());
-        return openOnlineSessionResponse.getReferenceNumber();
+        return SessionTestUtils.openOnlineSession(ksefClient, encryptionData, SystemCode.FA_3, SchemaVersion.VERSION_1_0E,
+                SessionValue.FA, accessToken);
     }
 
     private String sendInvoiceOnlineSession(String nip, String recipientNip, String thirdSubject, String sessionReferenceNumber,
                                             EncryptionData encryptionData, String path, String accessToken) throws IOException, ApiException {
-        String invoiceTemplate = new String(readBytesFromPath(path), StandardCharsets.UTF_8)
-                .replace("#nip#", nip)
-                .replace("#subject2nip#", recipientNip)
-                .replace("#subject3IdentifierValue#", thirdSubject.length() == 10 ? (("<NIP>" + thirdSubject + "</NIP>")) : ("<IDWew>" + thirdSubject + "</IDWew>"))
-                .replace("#invoicing_date#",
-                        LocalDate.of(2025, 9, 15).format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd")))
-                .replace("#invoice_number#", UUID.randomUUID().toString());
-
-        byte[] invoice = invoiceTemplate.getBytes(StandardCharsets.UTF_8);
-
-        byte[] encryptedInvoice = cryptographyService.encryptBytesWithAES256(invoice,
-                encryptionData.cipherKey(),
-                encryptionData.cipherIv());
-
-        FileMetadata invoiceMetadata = cryptographyService.getMetaData(invoice);
-        FileMetadata encryptedInvoiceMetadata = cryptographyService.getMetaData(encryptedInvoice);
-
-        SendInvoiceOnlineSessionRequest sendInvoiceOnlineSessionRequest = new SendInvoiceOnlineSessionRequestBuilder()
-                .withInvoiceHash(invoiceMetadata.getHashSHA())
-                .withInvoiceSize(invoiceMetadata.getFileSize())
-                .withEncryptedInvoiceHash(encryptedInvoiceMetadata.getHashSHA())
-                .withEncryptedInvoiceSize(encryptedInvoiceMetadata.getFileSize())
-                .withEncryptedInvoiceContent(Base64.getEncoder().encodeToString(encryptedInvoice))
-                .build();
-
-        SendInvoiceResponse sendInvoiceResponse = ksefClient.onlineSessionSendInvoice(sessionReferenceNumber, sendInvoiceOnlineSessionRequest, accessToken);
-        Assertions.assertNotNull(sendInvoiceResponse);
-        Assertions.assertNotNull(sendInvoiceResponse.getReferenceNumber());
-
-        return sendInvoiceResponse.getReferenceNumber();
-    }
-
-    private boolean isInvoicesInSessionProcessed(String sessionReferenceNumber, String accessToken) {
-        try {
-            SessionStatusResponse statusResponse = ksefClient.getSessionStatus(sessionReferenceNumber, accessToken);
-            return statusResponse != null &&
-                    statusResponse.getSuccessfulInvoiceCount() != null &&
-                    statusResponse.getSuccessfulInvoiceCount() > 0;
-        } catch (Exception e) {
-            Assertions.fail(e.getMessage());
-        }
-        return false;
-    }
-
-    private boolean waitForStoringInvoice(String sessionReferenceNumber, String invoiceReferenceNumber, String accessToken) {
-        try {
-            SessionInvoiceStatusResponse statusResponse = ksefClient.getSessionInvoiceStatus(sessionReferenceNumber, invoiceReferenceNumber, accessToken);
-            return Objects.nonNull(statusResponse.getPermanentStorageDate());
-        } catch (Exception e) {
-            Assertions.fail(e.getMessage());
-        }
-        return false;
+        String invoice = InvoiceTestUtils.loadInvoiceTemplate(path, LocalDate.of(2025, 9, 15), Map.of("#nip#", nip, "#subject2nip#", recipientNip,
+                "#subject3IdentifierValue#", InvoiceTestUtils.thirdSubjectIdentifierXml(thirdSubject)));
+        return InvoiceTestUtils.sendInvoiceOnlineSession(ksefClient, cryptographyService, sessionReferenceNumber, encryptionData, invoice, accessToken).referenceNumber();
     }
 
     private String refreshAccessToken(String refreshToken) throws ApiException {

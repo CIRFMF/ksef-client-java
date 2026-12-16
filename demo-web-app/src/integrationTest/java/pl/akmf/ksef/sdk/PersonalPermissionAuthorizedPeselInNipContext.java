@@ -7,7 +7,6 @@ import pl.akmf.ksef.sdk.api.builders.permission.person.GrantPersonPermissionsReq
 import pl.akmf.ksef.sdk.api.builders.permission.person.PersonPermissionsQueryRequestBuilder;
 import pl.akmf.ksef.sdk.client.model.ApiException;
 import pl.akmf.ksef.sdk.client.model.permission.OperationResponse;
-import pl.akmf.ksef.sdk.client.model.permission.PermissionStatusInfo;
 import pl.akmf.ksef.sdk.client.model.permission.person.GrantPersonPermissionsRequest;
 import pl.akmf.ksef.sdk.client.model.permission.person.PersonPermissionPersonById;
 import pl.akmf.ksef.sdk.client.model.permission.person.PersonPermissionSubjectDetails;
@@ -28,6 +27,8 @@ import java.util.List;
 
 import static java.util.concurrent.TimeUnit.SECONDS;
 import static org.awaitility.Awaitility.await;
+import static pl.akmf.ksef.sdk.utls.PermissionTestUtils.isOperationFinished;
+import static pl.akmf.ksef.sdk.utls.PermissionTestUtils.revokeCommonPermission;
 
 class PersonalPermissionAuthorizedPeselInNipContext extends BaseIntegrationTest {
 
@@ -45,7 +46,7 @@ class PersonalPermissionAuthorizedPeselInNipContext extends BaseIntegrationTest 
         await().pollDelay(Duration.ZERO)
                 .atMost(15, SECONDS)
                 .pollInterval(1, SECONDS)
-                .until(() -> isOperationFinish(operationNumber, ownerToken));
+                .until(() -> isOperationFinished(ksefClient, operationNumber, ownerToken));
 
         // Osoba (PESEL) – generujemy cert testowy i uwierzytelniamy się w KONTEKŚCIE NIP właściciela
         String authorizedAccessToken = authWithCustomPesel(ownerNip, authorizedPesel).accessToken();
@@ -62,12 +63,12 @@ class PersonalPermissionAuthorizedPeselInNipContext extends BaseIntegrationTest 
 
         //usunięcie uprawnień oraz podmiotu
         grantedPermission.forEach(permission -> {
-            String revokeOperationNumber = revokePermission(permission.getId(), ownerToken);
+            String revokeOperationNumber = revokeCommonPermission(ksefClient, permission.getId(), ownerToken);
 
             await().pollDelay(Duration.ZERO)
                     .atMost(15, SECONDS)
                     .pollInterval(1, SECONDS)
-                    .until(() -> isOperationFinish(revokeOperationNumber, ownerToken));
+                    .until(() -> isOperationFinished(ksefClient, revokeOperationNumber, ownerToken));
         });
     }
 
@@ -80,15 +81,6 @@ class PersonalPermissionAuthorizedPeselInNipContext extends BaseIntegrationTest 
         QueryPersonPermissionsResponse response = ksefClient.searchGrantedPersonPermissions(request, 0, 10, accessToken);
 
         return response.getPermissions();
-    }
-
-    private String revokePermission(String operationId, String accessToken) {
-        try {
-            return ksefClient.revokeCommonPermission(operationId, accessToken).getReferenceNumber();
-        } catch (ApiException e) {
-            Assertions.fail(e.getMessage());
-        }
-        return null;
     }
 
     private String grantPermission(String personValue, String accessToken) throws ApiException {
@@ -108,10 +100,5 @@ class PersonalPermissionAuthorizedPeselInNipContext extends BaseIntegrationTest 
         OperationResponse response = ksefClient.grantsPermissionPerson(request, accessToken);
         Assertions.assertNotNull(response);
         return response.getReferenceNumber();
-    }
-
-    private Boolean isOperationFinish(String referenceNumber, String accessToken) throws ApiException {
-        PermissionStatusInfo operations = ksefClient.permissionOperationStatus(referenceNumber, accessToken);
-        return operations != null && operations.getStatus().getCode() == 200;
     }
 }
