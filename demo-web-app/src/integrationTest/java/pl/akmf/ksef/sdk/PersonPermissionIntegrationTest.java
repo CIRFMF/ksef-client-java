@@ -14,7 +14,6 @@ import pl.akmf.ksef.sdk.api.builders.permission.subunit.SubunitPermissionsGrantR
 import pl.akmf.ksef.sdk.client.model.ApiException;
 import pl.akmf.ksef.sdk.client.model.certificate.SelfSignedCertificate;
 import pl.akmf.ksef.sdk.client.model.permission.OperationResponse;
-import pl.akmf.ksef.sdk.client.model.permission.PermissionStatusInfo;
 import pl.akmf.ksef.sdk.client.model.permission.entity.EntityPermission;
 import pl.akmf.ksef.sdk.client.model.permission.entity.EntityPermissionType;
 import pl.akmf.ksef.sdk.client.model.permission.entity.GrantEntityPermissionsRequest;
@@ -62,6 +61,9 @@ import java.util.stream.Stream;
 
 import static java.util.concurrent.TimeUnit.SECONDS;
 import static org.awaitility.Awaitility.await;
+import static pl.akmf.ksef.sdk.utls.PermissionTestUtils.grantSubunitPermissions;
+import static pl.akmf.ksef.sdk.utls.PermissionTestUtils.isOperationFinished;
+import static pl.akmf.ksef.sdk.utls.PermissionTestUtils.revokeCommonPermission;
 
 class PersonPermissionIntegrationTest extends BaseIntegrationTest {
 
@@ -76,17 +78,17 @@ class PersonPermissionIntegrationTest extends BaseIntegrationTest {
         await().pollDelay(Duration.ZERO)
                 .atMost(15, SECONDS)
                 .pollInterval(1, SECONDS)
-                .until(() -> isOperationFinish(grantReferenceNumber, accessToken));
+                .until(() -> isOperationFinished(ksefClient, grantReferenceNumber, accessToken));
 
         List<String> permission = searchPersonPermission(personValue, 2, accessToken);
 
         permission.forEach(e -> {
-            String revokeReferenceNumber = revokePermission(e, accessToken);
+            String revokeReferenceNumber = revokeCommonPermission(ksefClient, e, accessToken);
 
             await().pollDelay(Duration.ZERO)
                     .atMost(30, SECONDS)
                     .pollInterval(2, SECONDS)
-                    .until(() -> isOperationFinish(revokeReferenceNumber, accessToken));
+                    .until(() -> isOperationFinished(ksefClient, revokeReferenceNumber, accessToken));
         });
         searchPersonPermission(personValue, 0, accessToken);
     }
@@ -114,7 +116,7 @@ class PersonPermissionIntegrationTest extends BaseIntegrationTest {
         await().pollDelay(Duration.ZERO)
                 .atMost(15, SECONDS)
                 .pollInterval(1, SECONDS)
-                .until(() -> isOperationFinish(grantOperationReferenceNumber, ownerAccessToken));
+                .until(() -> isOperationFinished(ksefClient, grantOperationReferenceNumber, ownerAccessToken));
 
         String delegateAccessToken = authWithCustomNip(ownerNip, delegateNip).accessToken();
         //Nadanie uprawnień jako menadżer uprawnień
@@ -130,7 +132,7 @@ class PersonPermissionIntegrationTest extends BaseIntegrationTest {
         await().pollDelay(Duration.ZERO)
                 .atMost(15, SECONDS)
                 .pollInterval(1, SECONDS)
-                .until(() -> isOperationFinish(grantDelegate2OperationReferenceNumber, delegateAccessToken));
+                .until(() -> isOperationFinished(ksefClient, grantDelegate2OperationReferenceNumber, delegateAccessToken));
 
         PersonPermissionsQueryRequest request = new PersonPermissionsQueryRequestBuilder()
                 .withAuthorizedIdentifier(new PersonPermissionsAuthorizedIdentifier(PersonPermissionsAuthorizedIdentifier.IdentifierType.fromValue(delegate2Type.getValue()), delegate2Value))
@@ -145,12 +147,12 @@ class PersonPermissionIntegrationTest extends BaseIntegrationTest {
                 : authWithCustomPesel(ownerNip, delegate2Value).accessToken();
 
         grantedPermissionsIds.forEach(e -> {
-            String revokeReferenceNumber = revokePermission(e, ownerAccessToken);
+            String revokeReferenceNumber = revokeCommonPermission(ksefClient, e, ownerAccessToken);
 
             await().pollDelay(Duration.ZERO)
                     .atMost(30, SECONDS)
                     .pollInterval(1, SECONDS)
-                    .until(() -> isOperationFinish(revokeReferenceNumber, ownerAccessToken));
+                    .until(() -> isOperationFinished(ksefClient, revokeReferenceNumber, ownerAccessToken));
         });
         searchPersonPermission(request, 0, delegateAccessToken);
     }
@@ -174,7 +176,7 @@ class PersonPermissionIntegrationTest extends BaseIntegrationTest {
         await().pollDelay(Duration.ZERO)
                 .atMost(15, SECONDS)
                 .pollInterval(1, SECONDS)
-                .until(() -> isOperationFinish(grantAuthorizationOperationReferenceNumber, ownerAccessToken));
+                .until(() -> isOperationFinished(ksefClient, grantAuthorizationOperationReferenceNumber, ownerAccessToken));
 
         String intermediaryAccessToken = authWithCustomNip(intermediaryNip, intermediaryNip).accessToken();
 
@@ -182,7 +184,7 @@ class PersonPermissionIntegrationTest extends BaseIntegrationTest {
         await().pollDelay(Duration.ZERO)
                 .atMost(15, SECONDS)
                 .pollInterval(1, SECONDS)
-                .until(() -> isOperationFinish(grantPersonOperationReferenceNumber, intermediaryAccessToken));
+                .until(() -> isOperationFinished(ksefClient, grantPersonOperationReferenceNumber, intermediaryAccessToken));
 
         // AUTH: osoba (PESEL) w kontekście NIP właściciela
         String personAccessToken = authWithCustomPesel(intermediaryNip, personPesel).accessToken();
@@ -222,7 +224,7 @@ class PersonPermissionIntegrationTest extends BaseIntegrationTest {
         await().pollDelay(Duration.ZERO)
                 .atMost(15, SECONDS)
                 .pollInterval(1, SECONDS)
-                .until(() -> isOperationFinish(grantPersonOperationReferenceNumber, ownerAccessToken));
+                .until(() -> isOperationFinished(ksefClient, grantPersonOperationReferenceNumber, ownerAccessToken));
 
         // Uwierzytelnij się jako osoba (PESEL) w kontekście NIP właściciela
         String personAccessToken = authWithCustomPesel(contextNip, pesel).accessToken();
@@ -272,7 +274,7 @@ class PersonPermissionIntegrationTest extends BaseIntegrationTest {
         await().pollDelay(Duration.ZERO)
                 .atMost(15, SECONDS)
                 .pollInterval(1, SECONDS)
-                .until(() -> isOperationFinish(grantPersonOperationReferenceNumber, ownerAccessToken));
+                .until(() -> isOperationFinished(ksefClient, grantPersonOperationReferenceNumber, ownerAccessToken));
 
         // Zapytanie: nadane uprawnienia (owner) z filtrem po Fingerprint
         PersonPermissionsContextIdentifier contextIdentifier = new PersonPermissionsContextIdentifier();
@@ -339,7 +341,7 @@ class PersonPermissionIntegrationTest extends BaseIntegrationTest {
         await().pollDelay(Duration.ZERO)
                 .atMost(15, SECONDS)
                 .pollInterval(1, SECONDS)
-                .until(() -> isOperationFinish(grantPersonOperationReferenceNumber, ownerAccessToken));
+                .until(() -> isOperationFinished(ksefClient, grantPersonOperationReferenceNumber, ownerAccessToken));
 
         // Query: granted w bieżącym kontekście + filtr po NIP uprawnionego
         PersonPermissionsContextIdentifier contextIdentifier = new PersonPermissionsContextIdentifier();
@@ -402,7 +404,7 @@ class PersonPermissionIntegrationTest extends BaseIntegrationTest {
         await().pollDelay(Duration.ZERO)
                 .atMost(15, SECONDS)
                 .pollInterval(1, SECONDS)
-                .until(() -> isOperationFinish(grantPersonOperationReferenceNumber, ownerAccessToken));
+                .until(() -> isOperationFinished(ksefClient, grantPersonOperationReferenceNumber, ownerAccessToken));
 
         // Query: nadane (owner) + filtr po PESEL
         PersonPermissionsContextIdentifier contextIdentifier = new PersonPermissionsContextIdentifier();
@@ -472,7 +474,7 @@ class PersonPermissionIntegrationTest extends BaseIntegrationTest {
         await().pollDelay(Duration.ZERO)
                 .atMost(15, SECONDS)
                 .pollInterval(1, SECONDS)
-                .until(() -> isOperationFinish(operationGrantNumber, municipalOfficeAuthToken));
+                .until(() -> isOperationFinished(ksefClient, operationGrantNumber, municipalOfficeAuthToken));
 
         // 3) Uwierzytelnienie dyrektora w kontekście InternalId
         String kindergartenAuthToken = authAsInternalId(kindergartenId, directorPesel).accessToken();
@@ -483,7 +485,7 @@ class PersonPermissionIntegrationTest extends BaseIntegrationTest {
         await().pollDelay(Duration.ZERO)
                 .atMost(15, SECONDS)
                 .pollInterval(1, SECONDS)
-                .until(() -> isOperationFinish(grantPersonReferenceNumber, kindergartenAuthToken));
+                .until(() -> isOperationFinished(ksefClient, grantPersonReferenceNumber, kindergartenAuthToken));
 
         // 5) Nadanie uprawnień podmiotowych (entity) InvoiceRead/InvoiceWrite z canDelegate=false
         String grantEntityReferenceNumber = grantPermissionEntity(municipalOfficeNip,
@@ -494,7 +496,7 @@ class PersonPermissionIntegrationTest extends BaseIntegrationTest {
         await().pollDelay(Duration.ZERO)
                 .atMost(30, SECONDS)
                 .pollInterval(2, SECONDS)
-                .until(() -> isOperationFinish(grantEntityReferenceNumber, kindergartenAuthToken));
+                .until(() -> isOperationFinished(ksefClient, grantEntityReferenceNumber, kindergartenAuthToken));
 
         // 6) Weryfikacja listy uprawnień bez filtra
         QueryPersonalGrantRequest queryWithoutFilter = new QueryPersonalGrantRequest();
@@ -577,15 +579,6 @@ class PersonPermissionIntegrationTest extends BaseIntegrationTest {
                 .toList();
     }
 
-    private String revokePermission(String operationId, String accessToken) {
-        try {
-            return ksefClient.revokeCommonPermission(operationId, accessToken).getReferenceNumber();
-        } catch (ApiException e) {
-            Assertions.fail(e.getMessage());
-        }
-        return null;
-    }
-
     private String grantAuthorizationPermission(String nip, String description, String accessToken) throws ApiException {
         GrantAuthorizationPermissionsRequest.PermissionsAuthorizationSubjectDetails subjectDetails =
                 new GrantAuthorizationPermissionsRequest.PermissionsAuthorizationSubjectDetails();
@@ -647,11 +640,6 @@ class PersonPermissionIntegrationTest extends BaseIntegrationTest {
         return response.getReferenceNumber();
     }
 
-    private Boolean isOperationFinish(String referenceNumber, String accessToken) throws ApiException {
-        PermissionStatusInfo operations = ksefClient.permissionOperationStatus(referenceNumber, accessToken);
-        return operations != null && operations.getStatus().getCode() == 200;
-    }
-
     private String grantPermissionSubunit(String pesel, String contextIdentifierValue, String subunitName, String subunitDescription, String accessToken) throws ApiException {
         SubunitPermissionsGrantRequest request = new SubunitPermissionsGrantRequestBuilder()
                 .withSubjectIdentifier(new pl.akmf.ksef.sdk.client.model.permission.subunit.SubjectIdentifier(pl.akmf.ksef.sdk.client.model.permission.subunit.SubjectIdentifier.IdentifierType.PESEL, pesel))
@@ -667,13 +655,7 @@ class PersonPermissionIntegrationTest extends BaseIntegrationTest {
                 )
                 .build();
 
-        return grantPermissionSubunit(request, accessToken);
-    }
-
-    private String grantPermissionSubunit(SubunitPermissionsGrantRequest request, String accessToken) throws ApiException {
-        OperationResponse response = ksefClient.grantsPermissionSubUnit(request, accessToken);
-        Assertions.assertNotNull(response);
-        return response.getReferenceNumber();
+        return grantSubunitPermissions(ksefClient, request, accessToken);
     }
 
     private String grantPermissionEntity(String targetNip, String description, String subjectDetailsFullName, String accessToken) throws ApiException {

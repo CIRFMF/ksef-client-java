@@ -8,6 +8,9 @@ package pl.akmf.ksef.sdk.client.model.certificate;
  */
 public class CertificateEnrollmentsInfoResponse {
 
+    /** Identyfikator kontekstu przekazywany w atrybucie OU CSR. */
+    private String organizationalUnitName;
+
     /**
      * Imię.
      */
@@ -162,4 +165,13 @@ public class CertificateEnrollmentsInfoResponse {
     public void setOrganizationIdentifier(String organizationIdentifier) {
         this.organizationIdentifier = organizationIdentifier;
     }
+
+    public String getOrganizationalUnitName() {
+        return organizationalUnitName;
+    }
+
+    public void setOrganizationalUnitName(String organizationalUnitName) {
+        this.organizationalUnitName = organizationalUnitName;
+    }
+
 }

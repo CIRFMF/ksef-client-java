@@ -4,11 +4,8 @@ import jakarta.xml.bind.JAXBException;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import pl.akmf.ksef.sdk.api.builders.permission.person.GrantPersonPermissionsRequestBuilder;
-import pl.akmf.ksef.sdk.api.builders.session.OpenOnlineSessionRequestBuilder;
-import pl.akmf.ksef.sdk.api.builders.session.SendInvoiceOnlineSessionRequestBuilder;
 import pl.akmf.ksef.sdk.client.model.ApiException;
 import pl.akmf.ksef.sdk.client.model.permission.OperationResponse;
-import pl.akmf.ksef.sdk.client.model.permission.PermissionStatusInfo;
 import pl.akmf.ksef.sdk.client.model.permission.indirect.PermissionsIndirectEntityPersonByIdentifier;
 import pl.akmf.ksef.sdk.client.model.permission.indirect.PermissionsIndirectEntitySubjectDetails;
 import pl.akmf.ksef.sdk.client.model.permission.indirect.PermissionsIndirectEntitySubjectDetailsType;
@@ -19,30 +16,26 @@ import pl.akmf.ksef.sdk.client.model.permission.person.PersonPermissionSubjectDe
 import pl.akmf.ksef.sdk.client.model.permission.person.PersonPermissionType;
 import pl.akmf.ksef.sdk.client.model.permission.person.PersonPermissionsSubjectIdentifier;
 import pl.akmf.ksef.sdk.client.model.session.EncryptionData;
-import pl.akmf.ksef.sdk.client.model.session.FileMetadata;
-import pl.akmf.ksef.sdk.client.model.session.FormCode;
 import pl.akmf.ksef.sdk.client.model.session.SchemaVersion;
 import pl.akmf.ksef.sdk.client.model.session.SessionStatusResponse;
 import pl.akmf.ksef.sdk.client.model.session.SessionValue;
 import pl.akmf.ksef.sdk.client.model.session.SystemCode;
-import pl.akmf.ksef.sdk.client.model.session.online.OpenOnlineSessionRequest;
-import pl.akmf.ksef.sdk.client.model.session.online.OpenOnlineSessionResponse;
-import pl.akmf.ksef.sdk.client.model.session.online.SendInvoiceOnlineSessionRequest;
-import pl.akmf.ksef.sdk.client.model.session.online.SendInvoiceResponse;
 import pl.akmf.ksef.sdk.configuration.BaseIntegrationTest;
 import pl.akmf.ksef.sdk.util.IdentifierGeneratorUtils;
 
+import pl.akmf.ksef.sdk.utls.InvoiceTestUtils;
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.LocalDate;
-import java.util.Base64;
 import java.util.List;
-import java.util.UUID;
+import java.util.Map;
 
 import static java.util.concurrent.TimeUnit.SECONDS;
 import static org.awaitility.Awaitility.await;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static pl.akmf.ksef.sdk.utls.PermissionTestUtils.isOperationFinished;
+import static pl.akmf.ksef.sdk.utls.SessionTestUtils.isInvoicesInSessionProcessedIgnoringErrors;
+import static pl.akmf.ksef.sdk.utls.SessionTestUtils.openOnlineSession;
 
 class IntrospectionPermissionIntegrationTests extends BaseIntegrationTest {
 
@@ -77,14 +70,14 @@ class IntrospectionPermissionIntegrationTests extends BaseIntegrationTest {
         await().pollDelay(Duration.ZERO)
                 .atMost(15, SECONDS)
                 .pollInterval(1, SECONDS)
-                .until(() -> isOperationFinish(grantToEmployee.getReferenceNumber(), ownerAccessToken));
+                .until(() -> isOperationFinished(ksefClient, grantToEmployee.getReferenceNumber(), ownerAccessToken));
 
         // Pracownik uwierzytelnia się w kontekście właściciela i wysyła fakturę w sesji interaktywnej (sesja pozostaje otwarta)
         String employeeAccessToken = authWithCustomNip(ownerNip, employeeNip).accessToken();
 
         EncryptionData encryptionData = cryptographyService.getEncryptionData();
 
-        String sessionReferenceNumber = openOnlineSession(encryptionData, SystemCode.FA_3, SchemaVersion.VERSION_1_0E, SessionValue.FA, employeeAccessToken);
+        String sessionReferenceNumber = openOnlineSession(ksefClient, encryptionData, SystemCode.FA_3, SchemaVersion.VERSION_1_0E, SessionValue.FA, employeeAccessToken);
         Assertions.assertNotNull(sessionReferenceNumber);
 
         sendInvoiceOnlineSession(ownerNip, sessionReferenceNumber, encryptionData,
@@ -93,7 +86,7 @@ class IntrospectionPermissionIntegrationTests extends BaseIntegrationTest {
         await().pollDelay(Duration.ZERO)
                 .atMost(30, SECONDS)
                 .pollInterval(5, SECONDS)
-                .until(() -> isInvoicesInSessionProcessed(sessionReferenceNumber, employeeAccessToken));
+                .until(() -> isInvoicesInSessionProcessedIgnoringErrors(ksefClient, sessionReferenceNumber, employeeAccessToken));
 
         SessionStatusResponse statusAfterSend = ksefClient.getSessionStatus(sessionReferenceNumber, employeeAccessToken);
 
@@ -123,7 +116,7 @@ class IntrospectionPermissionIntegrationTests extends BaseIntegrationTest {
         await().pollDelay(Duration.ZERO)
                 .atMost(30, SECONDS)
                 .pollInterval(1, SECONDS)
-                .until(() -> isOperationFinish(grantToThirdPerson.getReferenceNumber(), ownerAccessToken));
+                .until(() -> isOperationFinished(ksefClient, grantToThirdPerson.getReferenceNumber(), ownerAccessToken));
 
         // Trzecia osoba uwierzytelnia się w kontekście właściciela
         String thirdPersonAccessToken = authWithCustomNip(ownerNip, thirdPersonNip).accessToken();
@@ -158,7 +151,7 @@ class IntrospectionPermissionIntegrationTests extends BaseIntegrationTest {
         await().pollDelay(Duration.ZERO)
                 .atMost(30, SECONDS)
                 .pollInterval(1, SECONDS)
-                .until(() -> isOperationFinish(grantIntrospectionToThirdPerson.getReferenceNumber(), ownerAccessToken));
+                .until(() -> isOperationFinished(ksefClient, grantIntrospectionToThirdPerson.getReferenceNumber(), ownerAccessToken));
 
         // Nowe uprawnienie wymaga ponownego uwierzytelnienia, żeby zostało uwzględnione w tokenie
         thirdPersonAccessToken = authWithCustomNip(ownerNip, thirdPersonNip).accessToken();
@@ -175,60 +168,8 @@ class IntrospectionPermissionIntegrationTests extends BaseIntegrationTest {
 
     private String sendInvoiceOnlineSession(String sellerNip, String sessionReferenceNumber, EncryptionData encryptionData,
                                             String path, String accessToken) throws IOException, ApiException {
-        String invoiceTemplate = new String(readBytesFromPath(path), StandardCharsets.UTF_8)
-                .replace("#nip#", sellerNip)
-                .replace("#invoicing_date#", LocalDate.of(2025, 6, 15).format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd")))
-                .replace("#invoice_number#", UUID.randomUUID().toString());
-
-        byte[] invoice = invoiceTemplate.getBytes(StandardCharsets.UTF_8);
-
-        byte[] encryptedInvoice = cryptographyService.encryptBytesWithAES256(invoice,
-                encryptionData.cipherKey(),
-                encryptionData.cipherIv());
-
-        FileMetadata invoiceMetadata = cryptographyService.getMetaData(invoice);
-        FileMetadata encryptedInvoiceMetadata = cryptographyService.getMetaData(encryptedInvoice);
-
-        SendInvoiceOnlineSessionRequest sendInvoiceOnlineSessionRequest = new SendInvoiceOnlineSessionRequestBuilder()
-                .withInvoiceHash(invoiceMetadata.getHashSHA())
-                .withInvoiceSize(invoiceMetadata.getFileSize())
-                .withEncryptedInvoiceHash(encryptedInvoiceMetadata.getHashSHA())
-                .withEncryptedInvoiceSize(encryptedInvoiceMetadata.getFileSize())
-                .withEncryptedInvoiceContent(Base64.getEncoder().encodeToString(encryptedInvoice))
-                .build();
-
-        SendInvoiceResponse sendInvoiceResponse = ksefClient.onlineSessionSendInvoice(sessionReferenceNumber, sendInvoiceOnlineSessionRequest, accessToken);
-        Assertions.assertNotNull(sendInvoiceResponse);
-        Assertions.assertNotNull(sendInvoiceResponse.getReferenceNumber());
-
-        return sendInvoiceResponse.getReferenceNumber();
+        String invoice = InvoiceTestUtils.loadInvoiceTemplate(path, LocalDate.of(2025, 6, 15), Map.of("#nip#", sellerNip));
+        return InvoiceTestUtils.sendInvoiceOnlineSession(ksefClient, cryptographyService, sessionReferenceNumber, encryptionData, invoice, accessToken).referenceNumber();
     }
 
-    private Boolean isOperationFinish(String referenceNumber, String accessToken) throws ApiException {
-        PermissionStatusInfo operations = ksefClient.permissionOperationStatus(referenceNumber, accessToken);
-        return operations != null && operations.getStatus().getCode() == 200;
-    }
-
-    private String openOnlineSession(EncryptionData encryptionData, SystemCode systemCode, SchemaVersion schemaVersion, SessionValue value, String accessToken) throws ApiException {
-        OpenOnlineSessionRequest request = new OpenOnlineSessionRequestBuilder()
-                .withFormCode(new FormCode(systemCode, schemaVersion, value))
-                .withEncryptionInfo(encryptionData.encryptionInfo())
-                .build();
-
-        OpenOnlineSessionResponse openOnlineSessionResponse = ksefClient.openOnlineSession(request, accessToken);
-        Assertions.assertNotNull(openOnlineSessionResponse);
-        Assertions.assertNotNull(openOnlineSessionResponse.getReferenceNumber());
-        return openOnlineSessionResponse.getReferenceNumber();
-    }
-
-    private boolean isInvoicesInSessionProcessed(String sessionReferenceNumber, String accessToken) {
-        try {
-            SessionStatusResponse statusResponse = ksefClient.getSessionStatus(sessionReferenceNumber, accessToken);
-            return statusResponse != null &&
-                    statusResponse.getSuccessfulInvoiceCount() != null &&
-                    statusResponse.getSuccessfulInvoiceCount() > 0;
-        } catch (Exception e) {
-            return false;
-        }
-    }
 }

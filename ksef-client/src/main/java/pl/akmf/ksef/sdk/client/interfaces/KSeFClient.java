@@ -1,6 +1,14 @@
 package pl.akmf.ksef.sdk.client.interfaces;
 
 import pl.akmf.ksef.sdk.client.model.ApiException;
+import pl.akmf.ksef.sdk.client.model.rev2.GenerateTokenRequestRev2;
+import pl.akmf.ksef.sdk.client.model.rev2.GenerateTokenResponseRev2;
+import pl.akmf.ksef.sdk.client.model.rev2.QueryTokensResponseRev2;
+import pl.akmf.ksef.sdk.client.model.rev2.TokenStatusResponseRev2;
+import pl.akmf.ksef.sdk.client.model.rev2.TokenStatusFilterRev2;
+import pl.akmf.ksef.sdk.client.model.rev2.TokenAuthorIdentifierTypeFilterRev2;
+import pl.akmf.ksef.sdk.client.model.rev2.AuthenticationOperationStatusResponseRev2;
+import pl.akmf.ksef.sdk.client.model.rev2.AuthenticationListResponseRev2;
 import pl.akmf.ksef.sdk.client.model.UpoVersion;
 import pl.akmf.ksef.sdk.client.model.auth.AuthKsefTokenRequest;
 import pl.akmf.ksef.sdk.client.model.auth.AuthOperationStatusResponse;
@@ -14,6 +22,12 @@ import pl.akmf.ksef.sdk.client.model.auth.GenerateTokenResponse;
 import pl.akmf.ksef.sdk.client.model.auth.KsefTokenRequest;
 import pl.akmf.ksef.sdk.client.model.auth.QueryTokensResponse;
 import pl.akmf.ksef.sdk.client.model.auth.SignatureResponse;
+import pl.akmf.ksef.sdk.client.model.certificate.CertificateContextIdentifierType;
+import pl.akmf.ksef.sdk.client.model.auth.KsefTokenLimitsResponse;
+import pl.akmf.ksef.sdk.client.model.internalid.CreateInternalIdRequest;
+import pl.akmf.ksef.sdk.client.model.internalid.UpdateInternalIdRequest;
+import pl.akmf.ksef.sdk.client.model.internalid.QueryInternalIdsRequest;
+import pl.akmf.ksef.sdk.client.model.internalid.QueryInternalIdsResponse;
 import pl.akmf.ksef.sdk.client.model.certificate.CertificateEnrollmentResponse;
 import pl.akmf.ksef.sdk.client.model.certificate.CertificateEnrollmentStatusResponse;
 import pl.akmf.ksef.sdk.client.model.certificate.CertificateEnrollmentsInfoResponse;
@@ -98,6 +112,7 @@ import pl.akmf.ksef.sdk.client.model.util.SortOrder;
 import pl.akmf.ksef.sdk.client.peppol.PeppolProvidersListResponse;
 import pl.akmf.ksef.sdk.system.headerobservation.ResponseHeaderCaptureHandler;
 
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
 
@@ -401,6 +416,9 @@ public interface KSeFClient {
      * <p>
      * Dozwolone funkcje skrótu użyte do podpisu CSR: SHA1, SHA256, SHA384, SHA512
      * <p>
+     * Opcjonalny atrybut OU (2.5.4.11) w CSR ogranicza certyfikat do kontekstu Nip, InternalId lub PeppolId.
+     * Błędy ograniczenia kontekstu: 25013, 25014, 25015, 25016.
+     * <p>
      * Więcej informacji: <a href="https://github.com/CIRFMF/ksef-api/blob/main/certyfikaty-KSeF.md#4-wys%C5%82anie-wniosku-certyfikacyjnego">Wysłanie wniosku certyfikacyjnego</a>
      *
      * <b>Headers:</b>
@@ -572,7 +590,9 @@ public interface KSeFClient {
      * @param referenceNumber     numer referencyjny związany z procesem uwierzytelnienia
      * @param authenticationToken Token służący do uwierzytelnienia, zwrócony w trakcie inicjalizacji operacji uwierzytelniania, przekazywany w nagłówku Authorization jako Bearer.
      * @return AuthStatus
+     * @deprecated Użyj {@link #getAuthStatusRev2}. Koniec wsparcia: 2027-06-15.
      */
+    @Deprecated(since = "2.10.0")
     AuthStatus getAuthStatus(String referenceNumber, String authenticationToken) throws ApiException;
 
     /**
@@ -1408,7 +1428,9 @@ public interface KSeFClient {
      * @param ksefTokenRequest Treść żądania — patrz opis pól klasy {@link KsefTokenRequest}.
      * @param accessToken      Token dostępowy (JWT) przekazywany w nagłówku Authorization jako Bearer.
      * @return GenerateTokenResponse
+     * @deprecated Użyj {@link #generateKsefTokenRev2}. Koniec wsparcia: 2027-09-30.
      */
+    @Deprecated(since = "2.10.0")
     GenerateTokenResponse generateKsefToken(KsefTokenRequest ksefTokenRequest, String accessToken) throws ApiException;
 
     /**
@@ -1443,7 +1465,9 @@ public interface KSeFClient {
      * @param pageSize             Rozmiar strony wyników. (optional, default to 10)
      * @param accessToken          Token dostępowy (JWT) przekazywany w nagłówku Authorization jako Bearer.
      * @return QueryTokensResponse
+     * @deprecated Użyj {@link #queryKsefTokensRev2}. Koniec wsparcia: 2027-09-30.
      */
+    @Deprecated(since = "2.10.0")
     QueryTokensResponse queryKsefTokens(List<AuthenticationTokenStatus> statuses, String description, String authorIdentifier, AuthorTokenIdentifier.IdentifierType authorIdentifierType, String continuationToken, Integer pageSize, String accessToken) throws ApiException;
 
     /**
@@ -1458,7 +1482,9 @@ public interface KSeFClient {
      * @param referenceNumber Numer referencyjny tokena. (required)
      * @param accessToken     Token dostępowy (JWT) przekazywany w nagłówku Authorization jako Bearer.
      * @return AuthenticationToken
+     * @deprecated Użyj {@link #getKsefTokenRev2}. Koniec wsparcia: 2027-09-30.
      */
+    @Deprecated(since = "2.10.0")
     AuthenticationToken getKsefToken(String referenceNumber, String accessToken) throws ApiException;
 
     /**
@@ -1478,6 +1504,7 @@ public interface KSeFClient {
      *
      * @param referenceNumber Numer referencyjny tokena do unieważeniania. (required)
      * @param accessToken     Token dostępowy (JWT) przekazywany w nagłówku Authorization jako Bearer.
+     * Kody błędów: 21409 (token nie istnieje), 26004 (status nie pozwala na odwołanie).
      */
     void revokeKsefToken(String referenceNumber, String accessToken) throws ApiException;
 
@@ -1540,7 +1567,9 @@ public interface KSeFClient {
      * @param continuationToken Token służący do pobrania kolejnej strony wyników.
      * @param accessToken       Token dostępowy (JWT) przekazywany w nagłówku Authorization jako Bearer.
      * @return AuthenticationListResponse
+     * @deprecated Użyj {@link #getActiveSessionsRev2}. Koniec wsparcia: 2027-06-15.
      */
+    @Deprecated(since = "2.10.0")
     AuthenticationListResponse getActiveSessions(Integer pageSize, String continuationToken, String accessToken) throws ApiException;
 
     /**
@@ -2051,4 +2080,365 @@ public interface KSeFClient {
      * @return CollectiveIdentifierInvoicesQueryResponse
      */
     CollectiveIdentifierInvoicesQueryResponse getCollectiveIdentifierInvoices(CollectiveIdentifierInvoicesQueryRequest request, String accessToken, String continuationToken, Integer pageSize) throws ApiException;
+
+    /**
+     * Wygenerowanie nowego tokena o określonym okresie ważności (rev2)
+     * <p>
+     * Zwraca token, który może być użyty do uwierzytelniania w KSeF.
+     * Token jest zwracany tylko raz i może być generowany wyłącznie
+     * w kontekście NIP lub identyfikatora wewnętrznego.
+     * Do uwierzytelniania można go użyć dopiero po uzyskaniu statusu {@code Active}.
+     * <p>
+     * Okres ważności tokena określają właściwości {@code validFrom} i {@code validTo}:
+     * <ul>
+     *     <li>{@code validFrom} może przypadać najpóźniej 60 dni po zainicjowaniu
+     *     generowania tokena. Jeśli nie zostanie podana, przyjmuje wartość
+     *     odpowiadającą momentowi inicjacji.</li>
+     *     <li>{@code validTo} może przypadać najpóźniej 365 dni po {@code validFrom}.
+     *     Jeśli nie zostanie podana, okres ważności wynosi 90 dni od {@code validFrom}.</li>
+     * </ul>
+     * <p>
+     * Jeśli okres ważności jeszcze się nie rozpoczął, token, który został zatwierdzony
+     * lub nie wymaga zatwierdzenia, ma status {@code NotYetActive}.
+     * Każdy token ma niezależny okres ważności. Wygaśnięcie lub unieważnienie
+     * tokena użytego do uwierzytelnienia sesji nie wpływa na ważność nowego tokena.
+     * <p>
+     * Pierwszy token można wygenerować wyłącznie po uwierzytelnieniu za pomocą
+     * Węzła Krajowego lub podpisu w formacie XAdES akceptowanego w procesie
+     * uwierzytelniania w KSeF. Kolejne tokeny można generować również
+     * w sesji uwierzytelnionej tokenem KSeF.
+     * <p>
+     * Token wygenerowany po uwierzytelnieniu za pomocą Węzła Krajowego
+     * lub podpisu XAdES nie wymaga zatwierdzenia.
+     * Token wygenerowany w sesji uwierzytelnionej tokenem KSeF otrzymuje
+     * status {@code AwaitingApproval} i przed użyciem musi zostać zatwierdzony
+     * osobnym endpointem, po uwierzytelnieniu za pomocą Węzła Krajowego
+     * lub podpisu XAdES.
+     * Na zatwierdzenie przewidziano 24 godziny od nadania statusu
+     * {@code AwaitingApproval}. Po tym czasie token przechodzi w status
+     * {@code ApprovalExpired} i nie może już zostać zatwierdzony.
+     * <p>
+     * Maksymalna liczba tokenów w kontekście to 100. Do limitu wliczają się
+     * tokeny w statusach {@code Active}, {@code NotYetActive}, {@code Pending}
+     * i {@code AwaitingApproval}, niezależnie od autora i rewizji endpointu,
+     * za pomocą której zostały wygenerowane.
+     * Próba wygenerowania tokena ponad limit kończy się błędem.
+     *
+     * <b>Headers:</b>
+     * <p>
+     * {@code X-Error-Format: problem-details} - ustawienie tego nagłówka
+     * powoduje zwracanie błędów w formacie <b>Problem Details</b>
+     * ({@code application/problem+json}).
+     * <p>
+     * Endpoint: POST /tokens/rev2
+     *
+     * @param request     Treść żądania — patrz opis pól klasy {@link GenerateTokenRequestRev2}.
+     * @param accessToken Token dostępowy (JWT) przekazywany w nagłówku Authorization jako Bearer.
+     * @return GenerateTokenResponseRev2
+     */
+    GenerateTokenResponseRev2 generateKsefTokenRev2(GenerateTokenRequestRev2 request, String accessToken) throws ApiException;
+
+    /**
+     * Pobranie listy wygenerowanych tokenów (rev2)
+     * <p>
+     * Zwraca listę metadanych tokenów. Zakres wyników zależy od sposobu
+     * uwierzytelnienia oraz uprawnień podmiotu wywołującego.
+     * <p>
+     * Jeżeli podmiot posiada uprawnienie <b>CredentialsManage</b>
+     * lub <b>CredentialsRead</b>, usługa zwraca wszystkie tokeny wygenerowane
+     * w danym kontekście niezależnie od metody uwierzytelnienia.
+     * <p>
+     * Jeżeli podmiot nie posiada żadnego z powyższych uprawnień,
+     * zakres wyników jest ograniczony:
+     * <ul>
+     *     <li>Dla podmiotu uwierzytelnionego tokenem zwracany jest wyłącznie
+     *     token użyty do uwierzytelnienia.</li>
+     *     <li>Dla pozostałych metod uwierzytelnienia zwracane są tokeny,
+     *     których autorem jest wywołujący podmiot – z uwzględnieniem
+     *     powiązania NIP–PESEL.</li>
+     * </ul>
+     *
+     * <b>Headers:</b>
+     * <p>
+     * {@code X-Error-Format: problem-details} - ustawienie tego nagłówka
+     * powoduje zwracanie błędów w formacie <b>Problem Details</b>
+     * ({@code application/problem+json}).
+     *
+     * <b>Sortowanie:</b>
+     * <p>
+     * dateCreated (Desc)
+     * <p>
+     * Endpoint: GET /tokens/rev2
+     *
+     * @param statuses             Status tokenów do zwrócenia.
+     *                             W przypadku braku parametru zwracane są wszystkie tokeny.
+     *                             Parametr można przekazać wielokrotnie.
+     *                             <ul>
+     *                                 <li>{@code Pending} - token został utworzony, ale jest jeszcze
+     *                                 w trakcie aktywacji i nadawania uprawnień.</li>
+     *                                 <li>{@code Active} - token jest aktywny i może być
+     *                                 wykorzystywany do uwierzytelniania.</li>
+     *                                 <li>{@code Revoking} - token jest w trakcie unieważniania
+     *                                 i nie może już być wykorzystywany do uwierzytelniania.</li>
+     *                                 <li>{@code Revoked} - token został unieważniony
+     *                                 i nie może być wykorzystywany do uwierzytelniania.</li>
+     *                                 <li>{@code Failed} - nie udało się aktywować tokena.
+     *                                 Należy wygenerować nowy token.</li>
+     *                                 <li>{@code NotYetActive} - token został wygenerowany poprawnie,
+     *                                 natomiast termin jego ważności jeszcze się nie rozpoczął.</li>
+     *                                 <li>{@code AwaitingApproval} - token został wygenerowany
+     *                                 za pomocą tokena KSeF i oczekuje na zatwierdzenie.</li>
+     *                                 <li>{@code ApprovalExpired} - upłynął czas na zatwierdzenie
+     *                                 (24 godziny od nadania statusu {@code AwaitingApproval}).
+     *                                 Token nie może już zostać zatwierdzony ani być wykorzystywany
+     *                                 do uwierzytelniania. Należy wygenerować nowy token.</li>
+     *                                 <li>{@code Expired} - termin ważności tokena upłynął.</li>
+     *                             </ul>
+     * @param description          Umożliwia filtrowanie tokenów po opisie.
+     *                             Wartość parametru jest wyszukiwana w opisie tokena
+     *                             (operacja nie rozróżnia wielkości liter).
+     *                             Należy podać co najmniej 3 znaki.
+     * @param authorIdentifier     Umożliwia filtrowanie tokenów po ich twórcy.
+     *                             Wartość parametru jest wyszukiwana w identyfikatorze
+     *                             (operacja nie rozróżnia wielkości liter).
+     *                             Należy podać co najmniej 3 znaki.
+     * @param authorIdentifierType Umożliwia filtrowanie tokenów po ich twórcy.
+     *                             Wartość parametru określa typ identyfikatora,
+     *                             w którym będzie wyszukiwany ciąg znaków przekazany
+     *                             w parametrze {@code authorIdentifier}.
+     *                             <ul>
+     *                                 <li>{@code Nip} - NIP.</li>
+     *                                 <li>{@code Pesel} - PESEL.</li>
+     *                                 <li>{@code Fingerprint} - odcisk palca certyfikatu.</li>
+     *                             </ul>
+     * @param validFrom            Umożliwia filtrowanie tokenów po dacie rozpoczęcia
+     *                             okresu ważności. Zwracane są tokeny, których
+     *                             {@code validFrom} przypada w tym samym momencie
+     *                             lub później niż wskazana data. (optional)
+     * @param validTo              Umożliwia filtrowanie tokenów po dacie zakończenia
+     *                             okresu ważności. Zwracane są tokeny, których
+     *                             {@code validTo} przypada w tym samym momencie
+     *                             lub wcześniej niż wskazana data. (optional)
+     * @param continuationToken    Token służący do pobrania kolejnej strony wyników. (optional)
+     * @param pageSize             Rozmiar strony wyników. Minimum: 10, maksimum: 100.
+     *                             (optional, default to 10)
+     * @param accessToken          Token dostępowy (JWT) przekazywany w nagłówku Authorization jako Bearer.
+     * @return QueryTokensResponseRev2
+     */
+    QueryTokensResponseRev2 queryKsefTokensRev2(List<TokenStatusFilterRev2> statuses, String description, String authorIdentifier, TokenAuthorIdentifierTypeFilterRev2 authorIdentifierType, OffsetDateTime validFrom, OffsetDateTime validTo, String continuationToken, Integer pageSize, String accessToken) throws ApiException;
+
+    /**
+     * Pobranie statusu tokena (rev2)
+     *
+     * <b>Headers:</b>
+     * <p>
+     * {@code X-Error-Format: problem-details} - ustawienie tego nagłówka
+     * powoduje zwracanie błędów w formacie <b>Problem Details</b>
+     * ({@code application/problem+json}).
+     * <p>
+     * Endpoint: GET /tokens/rev2/{referenceNumber}
+     *
+     * @param referenceNumber Numer referencyjny tokena KSeF. (required)
+     * @param accessToken     Token dostępowy (JWT) przekazywany w nagłówku Authorization jako Bearer.
+     * @return TokenStatusResponseRev2
+     */
+    TokenStatusResponseRev2 getKsefTokenRev2(String referenceNumber, String accessToken) throws ApiException;
+
+    /**
+     * Zatwierdzenie tokena
+     * <p>
+     * Zatwierdza token w statusie {@code AwaitingApproval} wskazany numerem
+     * referencyjnym. Zatwierdzenia wymaga wyłącznie token, którego generowanie
+     * zainicjowano w {@code rev2} po uwierzytelnieniu tokenem KSeF.
+     * Do czasu zatwierdzenia token nie może być użyty do uwierzytelnienia.
+     * Tokeny wygenerowane po uwierzytelnieniu inną metodą lub przez
+     * dotychczasowe endpointy nie wymagają zatwierdzenia.
+     * <p>
+     * Na zatwierdzenie tokena przewidziano 24 godziny od momentu nadania
+     * statusu {@code AwaitingApproval}. Po upływie tego czasu token automatycznie
+     * przechodzi w status {@code ApprovalExpired} i nie może już zostać
+     * zatwierdzony ani użyty do uwierzytelnienia.
+     * Uzyskanie nowego tokena wymaga ponownego zainicjowania generowania.
+     * <p>
+     * Token może zatwierdzić:
+     * <ul>
+     *     <li>Podmiot posiadający uprawnienia właścicielskie ({@code Owner}).</li>
+     *     <li>Podmiot z uprawnieniem {@code CredentialsManage}.</li>
+     *     <li>Właściciel tokena, jeśli posiada wszystkie uprawnienia
+     *     przewidziane dla tego tokena.</li>
+     * </ul>
+     * <p>
+     * Właścicielem i autorem tokena jest podmiot, który zainicjował jego
+     * generowanie, wskazany w {@code authorIdentifier}.
+     * Zatwierdzenie tokena przez inny podmiot nie zmienia jego autora.
+     * Przy zatwierdzaniu jako właściciel tożsamość zatwierdzającego
+     * musi być zgodna z typem i wartością {@code authorIdentifier}.
+     * <p>
+     * Zatwierdzenie tokena innego podmiotu wymaga uprawnień właścicielskich
+     * ({@code Owner}) lub uprawnienia {@code CredentialsManage} w danym kontekście.
+     * <p>
+     * Zatwierdzenie wymaga uwierzytelnienia za pomocą Węzła Krajowego
+     * lub podpisu w formacie XAdES akceptowanego w procesie uwierzytelniania w KSeF.
+     * <p>
+     * Po zatwierdzeniu token przechodzi ze statusu {@code AwaitingApproval}
+     * do {@code Active} albo {@code NotYetActive}, zależnie od tego,
+     * czy rozpoczął się jego okres ważności.
+     *
+     * <b>Headers:</b>
+     * <p>
+     * {@code X-Error-Format: problem-details} - ustawienie tego nagłówka
+     * powoduje zwracanie błędów w formacie <b>Problem Details</b>
+     * ({@code application/problem+json}).
+     * <p>
+     * Endpoint: POST /tokens/{referenceNumber}/approve
+     *
+     * @param referenceNumber Numer referencyjny tokena KSeF. (required)
+     * @param accessToken     Token dostępowy (JWT) przekazywany w nagłówku Authorization jako Bearer.
+     */
+    void approveKsefToken(String referenceNumber, String accessToken) throws ApiException;
+
+    /**
+     * Wygaszenie terminu zatwierdzenia tokena
+     * <p>
+     * Przenosi wskazany token KSeF w bieżącym kontekście ze statusu
+     * {@code AwaitingApproval} do statusu {@code ApprovalExpired},
+     * symulując upływ czasu przewidzianego na jego zatwierdzenie.
+     * <p>
+     * <b>Tylko na środowiskach testowych.</b>
+     *
+     * <b>Headers:</b>
+     * <p>
+     * {@code X-Error-Format: problem-details} - ustawienie tego nagłówka
+     * powoduje zwracanie błędów w formacie <b>Problem Details</b>
+     * ({@code application/problem+json}).
+     * <p>
+     * Endpoint: POST /testdata/tokens/{referenceNumber}/expire-approval
+     *
+     * @param referenceNumber Numer referencyjny tokena KSeF. (required)
+     * @param accessToken     Token dostępowy (JWT) przekazywany w nagłówku Authorization jako Bearer.
+     */
+    void expireKsefTokenApproval(String referenceNumber, String accessToken) throws ApiException;
+
+    /**
+     * Pobranie statusu uwierzytelniania (rev2)
+     * <p>
+     * Sprawdza bieżący status operacji uwierzytelniania dla podanego tokena.
+     * <p>
+     * Sposób uwierzytelnienia: {@code AuthenticationToken} otrzymany
+     * przy rozpoczęciu operacji uwierzytelniania.
+     * Operacja jest dostępna przez 7 dni.
+     *
+     * <b>Headers:</b>
+     * <p>
+     * {@code X-Error-Format: problem-details} - ustawienie tego nagłówka
+     * powoduje zwracanie błędów w formacie <b>Problem Details</b>
+     * ({@code application/problem+json}).
+     * <p>
+     * Endpoint: GET /auth/rev2/{referenceNumber}
+     *
+     * @param referenceNumber     Numer referencyjny tokena otrzymanego
+     *                            przy inicjalizacji operacji uwierzytelniania. (required)
+     * @param authenticationToken Token uwierzytelniający otrzymany przy rozpoczęciu
+     *                            operacji uwierzytelniania, przekazywany
+     *                            w nagłówku Authorization jako Bearer.
+     * @return AuthenticationOperationStatusResponseRev2
+     */
+    AuthenticationOperationStatusResponseRev2 getAuthStatusRev2(String referenceNumber, String authenticationToken) throws ApiException;
+
+    /**
+     * Pobranie listy aktywnych sesji (rev2)
+     * <p>
+     * Zwraca listę aktywnych sesji uwierzytelnienia.
+     *
+     * <b>Headers:</b>
+     * <p>
+     * {@code X-Error-Format: problem-details} - ustawienie tego nagłówka
+     * powoduje zwracanie błędów w formacie <b>Problem Details</b>
+     * ({@code application/problem+json}).
+     *
+     * <b>Sortowanie:</b>
+     * <p>
+     * startDate (Desc)
+     * <p>
+     * Endpoint: GET /auth/sessions/rev2
+     *
+     * @param pageSize          Rozmiar strony wyników. Minimum: 10, maksimum: 100.
+     *                          (optional, default to 10)
+     * @param continuationToken Token służący do pobrania kolejnej strony wyników. (optional)
+     * @param accessToken       Token dostępowy (JWT) przekazywany w nagłówku Authorization jako Bearer.
+     * @return AuthenticationListResponseRev2
+     */
+    AuthenticationListResponseRev2 getActiveSessionsRev2(Integer pageSize, String continuationToken, String accessToken) throws ApiException;
+
+
+    /**
+     * Pobranie danych do wniosku certyfikacyjnego dla wskazanego kontekstu.
+     * Zwraca dane do CSR PKCS#10 na podstawie certyfikatu użytego do uwierzytelnienia.
+     * Nieuprawniony kontekst powoduje błąd 25012.
+     * <p>
+     * Endpoint: GET /certificates/enrollments/data
+     *
+     * @param accessToken Token dostępowy (JWT).
+     * @param contextIdentifierType Typ identyfikatora kontekstu.
+     * @param contextIdentifierValue Wartość identyfikatora kontekstu.
+     * @return CertificateEnrollmentsInfoResponse
+     * @throws ApiException Błąd wywołania API.
+     */
+    CertificateEnrollmentsInfoResponse getCertificateEnrollmentInfo(String accessToken, CertificateContextIdentifierType contextIdentifierType, String contextIdentifierValue) throws ApiException;
+
+
+    /**
+     * Tworzy identyfikator wewnętrzny dla kontekstu NIP. Wymagane Owner lub SubunitManage.
+     * <p>
+     * Endpoint: POST /internal-ids
+     *
+     * @param request Identyfikator i nazwa jednostki.
+     * @param accessToken Token dostępowy (JWT).
+     * @throws ApiException Błąd wywołania API.
+     */
+    void createInternalId(CreateInternalIdRequest request, String accessToken) throws ApiException;
+
+
+    /**
+     * Aktualizuje nazwę jednostki identyfikatora wewnętrznego. Wymagane Owner lub SubunitManage.
+     * <p>
+     * Endpoint: POST /internal-ids/{internalId}
+     *
+     * @param internalId Identyfikator wewnętrzny.
+     * @param request Nowa nazwa jednostki.
+     * @param accessToken Token dostępowy (JWT).
+     * @throws ApiException Błąd wywołania API.
+     */
+    void updateInternalId(String internalId, UpdateInternalIdRequest request, String accessToken) throws ApiException;
+
+
+    /**
+     * Zwraca listę identyfikatorów wewnętrznych kontekstu NIP, filtrowaną po id i name.
+     * Sortowanie: id (Asc). Wymagane Owner lub SubunitManage.
+     * <p>
+     * Endpoint: POST /internal-ids/query
+     *
+     * @param request Kryteria wyszukiwania.
+     * @param continuationToken Token kolejnej strony (opcjonalny), nagłówek x-continuation-token.
+     * @param pageSize Rozmiar strony (10–100, domyślnie 10).
+     * @param accessToken Token dostępowy (JWT).
+     * @return QueryInternalIdsResponse
+     * @throws ApiException Błąd wywołania API.
+     */
+    QueryInternalIdsResponse queryInternalIds(QueryInternalIdsRequest request, String continuationToken, Integer pageSize, String accessToken) throws ApiException;
+
+
+    /**
+     * Zwraca limit tokenów i liczbę tokenów, które można jeszcze wygenerować.
+     * Do limitu wliczają się Active, NotYetActive, Pending i AwaitingApproval.
+     * Wymagane CredentialsManage lub CredentialsRead.
+     * <p>
+     * Endpoint: GET /tokens/limits
+     *
+     * @param accessToken Token dostępowy (JWT).
+     * @return KsefTokenLimitsResponse
+     * @throws ApiException Błąd wywołania API.
+     */
+    KsefTokenLimitsResponse getKsefTokenLimits(String accessToken) throws ApiException;
+
 }

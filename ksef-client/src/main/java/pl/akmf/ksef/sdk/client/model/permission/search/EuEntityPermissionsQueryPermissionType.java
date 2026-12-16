@@ -17,7 +17,7 @@ import com.fasterxml.jackson.annotation.JsonValue;
  */
 public enum EuEntityPermissionsQueryPermissionType {
 
-    VATUEMANAGE("VatUeManage"), INVOICEWRITE("InvoiceWrite"), INVOICEREAD("InvoiceRead"), INTROSPECTION("Introspection");
+    VATUEMANAGE("VatUeManage"), INVOICEWRITE("InvoiceWrite"), INVOICEREAD("InvoiceRead"), INTROSPECTION("Introspection"), COLLECTIVE_IDENTIFIER_MANAGE("CollectiveIdentifierManage");
 
     private final String value;
 

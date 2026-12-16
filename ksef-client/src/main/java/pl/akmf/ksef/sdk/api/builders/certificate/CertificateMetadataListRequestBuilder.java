@@ -4,6 +4,8 @@ import pl.akmf.ksef.sdk.client.model.certificate.CertificateListItemStatus;
 import pl.akmf.ksef.sdk.client.model.certificate.CertificateType;
 import pl.akmf.ksef.sdk.client.model.certificate.QueryCertificatesRequest;
 
+import pl.akmf.ksef.sdk.client.model.certificate.CertificateContextIdentifierType;
+
 import java.time.OffsetDateTime;
 
 public class CertificateMetadataListRequestBuilder {
@@ -12,6 +14,8 @@ public class CertificateMetadataListRequestBuilder {
     private CertificateType type;
     private CertificateListItemStatus status;
     private OffsetDateTime expiresAfter;
+    private CertificateContextIdentifierType contextIdentifierType;
+    private String contextIdentifierValue;
 
     public CertificateMetadataListRequestBuilder withCertificateSerialNumber(final String certificateSerialNumber) {
         this.certificateSerialNumber = certificateSerialNumber;
@@ -38,6 +42,13 @@ public class CertificateMetadataListRequestBuilder {
         return this;
     }
 
+    public CertificateMetadataListRequestBuilder withContextIdentifier(CertificateContextIdentifierType contextIdentifierType,
+                                                                       String contextIdentifierValue) {
+        this.contextIdentifierType = contextIdentifierType;
+        this.contextIdentifierValue = contextIdentifierValue;
+        return this;
+    }
+
     public QueryCertificatesRequest build() {
         QueryCertificatesRequest request = new QueryCertificatesRequest();
         request.setCertificateSerialNumber(certificateSerialNumber);
@@ -45,6 +56,8 @@ public class CertificateMetadataListRequestBuilder {
         request.setType(type);
         request.setStatus(status);
         request.setExpiresAfter(expiresAfter);
+        request.setContextIdentifierType(contextIdentifierType);
+        request.setContextIdentifierValue(contextIdentifierValue);
 
         return request;
     }

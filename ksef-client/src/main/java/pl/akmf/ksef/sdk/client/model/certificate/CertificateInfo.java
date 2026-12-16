@@ -10,6 +10,10 @@ import java.time.OffsetDateTime;
  */
 public class CertificateInfo {
 
+    /** Ograniczenie kontekstu certyfikatu lub null. */
+    private CertificateContextIdentifier contextIdentifier;
+
+
     /**
      * Numer seryjny certyfikatu (w formacie szesnastkowym).
      */
@@ -202,4 +206,13 @@ public class CertificateInfo {
     public void setRequestDate(OffsetDateTime requestDate) {
         this.requestDate = requestDate;
     }
+
+    public CertificateContextIdentifier getContextIdentifier() {
+        return contextIdentifier;
+    }
+
+    public void setContextIdentifier(CertificateContextIdentifier contextIdentifier) {
+        this.contextIdentifier = contextIdentifier;
+    }
+
 }

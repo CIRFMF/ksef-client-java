@@ -11,6 +11,13 @@ import java.util.Objects;
 public class CertificateBuilders {
     X500NameBuilder nameBuilder = new X500NameBuilder(BCStyle.INSTANCE);
 
+    public CertificateBuilders withOrganizationalUnitName(String organizationalUnitName) {
+        if (StringUtils.isNotBlank(organizationalUnitName)) {
+            nameBuilder.addRDN(BCStyle.OU, organizationalUnitName);
+        }
+        return this;
+    }
+
     public CertificateBuilders withOrganizationName(String organizationName) {
         if (StringUtils.isNotBlank(organizationName)) {
             nameBuilder.addRDN(BCStyle.O, organizationName);

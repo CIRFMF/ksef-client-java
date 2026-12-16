@@ -3,14 +3,7 @@ package pl.akmf.ksef.sdk;
 import jakarta.xml.bind.JAXBException;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
-import pl.akmf.ksef.sdk.api.builders.permission.entity.GrantEntityPermissionsRequestBuilder;
 import pl.akmf.ksef.sdk.client.model.ApiException;
-import pl.akmf.ksef.sdk.client.model.permission.OperationResponse;
-import pl.akmf.ksef.sdk.client.model.permission.PermissionStatusInfo;
-import pl.akmf.ksef.sdk.client.model.permission.entity.EntityPermission;
-import pl.akmf.ksef.sdk.client.model.permission.entity.EntityPermissionType;
-import pl.akmf.ksef.sdk.client.model.permission.entity.GrantEntityPermissionsRequest;
-import pl.akmf.ksef.sdk.client.model.permission.entity.SubjectIdentifier;
 import pl.akmf.ksef.sdk.client.model.permission.search.QueryPersonalGrantRequest;
 import pl.akmf.ksef.sdk.client.model.permission.search.QueryPersonalGrantResponse;
 import pl.akmf.ksef.sdk.configuration.BaseIntegrationTest;
@@ -18,10 +11,11 @@ import pl.akmf.ksef.sdk.util.IdentifierGeneratorUtils;
 
 import java.io.IOException;
 import java.time.Duration;
-import java.util.List;
 
 import static java.util.concurrent.TimeUnit.SECONDS;
 import static org.awaitility.Awaitility.await;
+import static pl.akmf.ksef.sdk.utls.PermissionTestUtils.grantEntityInvoicePermissions;
+import static pl.akmf.ksef.sdk.utls.PermissionTestUtils.isOperationFinished;
 
 class EntityPermissionAccountingIntegrationTest extends BaseIntegrationTest {
 
@@ -38,39 +32,39 @@ class EntityPermissionAccountingIntegrationTest extends BaseIntegrationTest {
         String accessTokenJdg = authWithCustomNip(jdgNip, jdgNip).accessToken();
 
         //nadanie uprawnień biuru rachunkowego
-        String brGrantInJdg = grantPermission(brNip, accessTokenJdg);
+        String brGrantInJdg = grantEntityInvoicePermissions(ksefClient, DESCRIPTION, brNip, accessTokenJdg);
 
         await().pollDelay(Duration.ZERO)
                 .atMost(30, SECONDS)
                 .pollInterval(2, SECONDS)
-                .until(() -> isOperationFinish(brGrantInJdg, accessTokenJdg));
+                .until(() -> isOperationFinished(ksefClient, brGrantInJdg, accessTokenJdg));
 
         // nadanie uprawnień kancelarii doradztwa podatkowego
-        String kdpGrantInJdg = grantPermission(kdpNip, accessTokenJdg);
+        String kdpGrantInJdg = grantEntityInvoicePermissions(ksefClient, DESCRIPTION, kdpNip, accessTokenJdg);
 
         await().pollDelay(Duration.ZERO)
                 .atMost(30, SECONDS)
                 .pollInterval(2, SECONDS)
-                .until(() -> isOperationFinish(kdpGrantInJdg, accessTokenJdg));
+                .until(() -> isOperationFinished(ksefClient, kdpGrantInJdg, accessTokenJdg));
 
         // uwierzytelnienie otherJdg we własnym kontekście
         String accessTokenOtherJdg = authWithCustomNip(otherJdgNip, otherJdgNip).accessToken();
 
         // nadanie uprawnień biuru rachunkowemu
-        String brGRantInOtherJdg = grantPermission(brNip, accessTokenOtherJdg);
+        String brGRantInOtherJdg = grantEntityInvoicePermissions(ksefClient, DESCRIPTION, brNip, accessTokenOtherJdg);
 
         await().pollDelay(Duration.ZERO)
                 .atMost(30, SECONDS)
                 .pollInterval(2, SECONDS)
-                .until(() -> isOperationFinish(brGRantInOtherJdg, accessTokenOtherJdg));
+                .until(() -> isOperationFinished(ksefClient, brGRantInOtherJdg, accessTokenOtherJdg));
 
         // nadanie uprawnień kancelarii doradztwa podatkowego
-        String kdpGrantInOtherJdg = grantPermission(kdpNip, accessTokenOtherJdg);
+        String kdpGrantInOtherJdg = grantEntityInvoicePermissions(ksefClient, DESCRIPTION, kdpNip, accessTokenOtherJdg);
 
         await().pollDelay(Duration.ZERO)
                 .atMost(30, SECONDS)
                 .pollInterval(2, SECONDS)
-                .until(() -> isOperationFinish(kdpGrantInOtherJdg, accessTokenOtherJdg));
+                .until(() -> isOperationFinished(ksefClient, kdpGrantInOtherJdg, accessTokenOtherJdg));
 
         // w tym momencie:
         // biuro rachunkowe ma uprawnienia w kontekście jdg i otherJdg (razem 4 uprawnienia)
@@ -86,29 +80,6 @@ class EntityPermissionAccountingIntegrationTest extends BaseIntegrationTest {
 
         Assertions.assertFalse(response.getPermissions().isEmpty());
         Assertions.assertEquals(2, response.getPermissions().size());
-    }
-
-    private Boolean isOperationFinish(String referenceNumber, String accessToken) throws ApiException {
-        PermissionStatusInfo operations = ksefClient.permissionOperationStatus(referenceNumber, accessToken);
-        return operations != null && operations.getStatus().getCode() == 200;
-    }
-
-    private String grantPermission(String targetNip, String accessToken) throws ApiException {
-        GrantEntityPermissionsRequest request = new GrantEntityPermissionsRequestBuilder()
-                .withPermissions(List.of(
-                        new EntityPermission(EntityPermissionType.INVOICE_READ, true),
-                        new EntityPermission(EntityPermissionType.INVOICE_WRITE, false)))
-                .withDescription(DESCRIPTION)
-                .withSubjectIdentifier(new SubjectIdentifier(SubjectIdentifier.IdentifierType.NIP, targetNip))
-                .withSubjectDetails(
-                        new GrantEntityPermissionsRequest.PermissionsEntitySubjectDetails("Testowo")
-                )
-                .build();
-
-        OperationResponse response = ksefClient.grantsPermissionEntity(request, accessToken);
-        Assertions.assertNotNull(response);
-
-        return response.getReferenceNumber();
     }
 }
 

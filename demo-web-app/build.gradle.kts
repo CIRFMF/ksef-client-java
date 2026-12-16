@@ -8,7 +8,7 @@ plugins {
 }
 
 group = "pl.akmf.ksef"
-version = "3.0.29"
+version = "3.0.31"
 
 java {
     toolchain {

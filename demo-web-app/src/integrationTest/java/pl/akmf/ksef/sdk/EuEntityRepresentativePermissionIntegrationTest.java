@@ -10,7 +10,6 @@ import pl.akmf.ksef.sdk.api.builders.permission.euentityrepresentative.GrantEUEn
 import pl.akmf.ksef.sdk.client.model.ApiException;
 import pl.akmf.ksef.sdk.client.model.certificate.SelfSignedCertificate;
 import pl.akmf.ksef.sdk.client.model.permission.OperationResponse;
-import pl.akmf.ksef.sdk.client.model.permission.PermissionStatusInfo;
 import pl.akmf.ksef.sdk.client.model.permission.euentity.ContextIdentifier;
 import pl.akmf.ksef.sdk.client.model.permission.euentity.EuEntityPermissionType;
 import pl.akmf.ksef.sdk.client.model.permission.euentity.EuEntityPermissionsGrantRequest;
@@ -36,6 +35,8 @@ import java.util.List;
 
 import static java.util.concurrent.TimeUnit.SECONDS;
 import static org.awaitility.Awaitility.await;
+import static pl.akmf.ksef.sdk.utls.PermissionTestUtils.isOperationFinished;
+import static pl.akmf.ksef.sdk.utls.PermissionTestUtils.revokeCommonPermission;
 
 class EuEntityRepresentativePermissionIntegrationTest extends BaseIntegrationTest {
 
@@ -49,7 +50,6 @@ class EuEntityRepresentativePermissionIntegrationTest extends BaseIntegrationTes
      * 7. Pobranie/sprawdzenie nadanych uprawnień
      * 8. Odwołanie uprawnień (wymaga odczekania kilku sekund...)
      * 9. Sprawdzenie uprawnień po odwołaniu
-     *
      */
     @Test
     void grantAdministrativePermission_E2E_ReturnsExpectedResults() throws JAXBException, IOException, ApiException {
@@ -93,8 +93,8 @@ class EuEntityRepresentativePermissionIntegrationTest extends BaseIntegrationTes
         await().pollDelay(Duration.ZERO)
                 .atMost(15, SECONDS)
                 .pollInterval(1, SECONDS)
-                .until(() -> isOperationFinish(grantEuEntityPermissionOperationReferenceNumber, ownerAuthInfo.accessToken()));
-        searchPermissionOperationIds(euEntityPersonalCertificateFingerprint, 4, ownerAuthInfo.accessToken());
+                .until(() -> isOperationFinished(ksefClient, grantEuEntityPermissionOperationReferenceNumber, ownerAuthInfo.accessToken()));
+        searchPermissionOperationIds(euEntityPersonalCertificateFingerprint, 5, ownerAuthInfo.accessToken());
 
         AuthTokensPair euAuthInfo = authWithCustomNip(
                 new AuthTokenRequestBuilder()
@@ -106,30 +106,21 @@ class EuEntityRepresentativePermissionIntegrationTest extends BaseIntegrationTes
         await().pollDelay(Duration.ZERO)
                 .atMost(15, SECONDS)
                 .pollInterval(1, SECONDS)
-                .until(() -> isOperationFinish(grantEuEntityRepresentativePermissionOperationReferenceNumber, euAuthInfo.accessToken()));
+                .until(() -> isOperationFinished(ksefClient, grantEuEntityRepresentativePermissionOperationReferenceNumber, euAuthInfo.accessToken()));
         // pobierz listę uprawnień reprezentanta
         List<String> grantedRepresentativePermission = searchPermissionOperationIds(euRepresentativeEntityCertificateFingerprint,
-                2, euAuthInfo.accessToken());
+                3, euAuthInfo.accessToken());
 
         grantedRepresentativePermission.forEach(e -> {
-            String revokeReferenceNumber = revokePermission(e, euAuthInfo.accessToken());
+            String revokeReferenceNumber = revokeCommonPermission(ksefClient, e, euAuthInfo.accessToken());
 
             await().pollDelay(Duration.ZERO)
                     .atMost(30, SECONDS)
                     .pollInterval(2, SECONDS)
-                    .until(() -> isOperationFinish(revokeReferenceNumber, euAuthInfo.accessToken()));
+                    .until(() -> isOperationFinished(ksefClient, revokeReferenceNumber, euAuthInfo.accessToken()));
         });
 
         searchPermissionOperationIds(euRepresentativeEntityCertificateFingerprint, 0, euAuthInfo.accessToken());
-    }
-
-    private String revokePermission(String operationId, String accessToken) {
-        try {
-            return ksefClient.revokeCommonPermission(operationId, accessToken).getReferenceNumber();
-        } catch (ApiException e) {
-            Assertions.fail(e.getMessage());
-        }
-        return null;
     }
 
     private List<String> searchPermissionOperationIds(String authorizedFingerprintIdentifier, int expectedNumberOfPermissions, String accessToken) throws ApiException {
@@ -150,7 +141,8 @@ class EuEntityRepresentativePermissionIntegrationTest extends BaseIntegrationTes
     private String grantEuEntityRepresentativePermission(String fingerprint, String accessToken) throws ApiException {
         GrantEUEntityRepresentativePermissionsRequest request = new GrantEUEntityRepresentativePermissionsRequestBuilder()
                 .withSubjectIdentifier(new SubjectIdentifier(SubjectIdentifier.IdentifierType.FINGERPRINT, fingerprint))
-                .withPermissions(List.of(EuEntityPermissionType.INVOICE_WRITE, EuEntityPermissionType.INVOICE_READ))
+                .withPermissions(List.of(EuEntityPermissionType.INVOICE_WRITE, EuEntityPermissionType.INVOICE_READ,
+                        EuEntityPermissionType.COLLECTIVE_IDENTIFIER_MANAGE))
                 .withDescription("Representative for EU Entity")
                 .withSubjectDetails(new PermissionsEuEntitySubjectDetails(
                                 PermissionsEuEntitySubjectDetailsType.PersonByFingerprintWithoutIdentifier,
@@ -207,10 +199,5 @@ class EuEntityRepresentativePermissionIntegrationTest extends BaseIntegrationTes
         Assertions.assertNotNull(response);
 
         return response.getReferenceNumber();
-    }
-
-    private Boolean isOperationFinish(String referenceNumber, String accessToken) throws ApiException {
-        PermissionStatusInfo operations = ksefClient.permissionOperationStatus(referenceNumber, accessToken);
-        return operations != null && operations.getStatus().getCode() == 200;
     }
 }

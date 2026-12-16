@@ -7,7 +7,6 @@ import org.junit.jupiter.api.Test;
 import pl.akmf.ksef.sdk.api.builders.auth.AuthKsefTokenRequestBuilder;
 import pl.akmf.ksef.sdk.api.builders.permission.person.GrantPersonPermissionsRequestBuilder;
 import pl.akmf.ksef.sdk.api.builders.permission.person.PersonPermissionsQueryRequestBuilder;
-import pl.akmf.ksef.sdk.api.builders.session.OpenOnlineSessionRequestBuilder;
 import pl.akmf.ksef.sdk.api.builders.tokens.KsefTokenRequestBuilder;
 import pl.akmf.ksef.sdk.client.model.ApiException;
 import pl.akmf.ksef.sdk.client.model.KsefApiException;
@@ -15,16 +14,13 @@ import pl.akmf.ksef.sdk.client.model.auth.AuthKsefTokenRequest;
 import pl.akmf.ksef.sdk.client.model.auth.AuthOperationStatusResponse;
 import pl.akmf.ksef.sdk.client.model.auth.AuthStatus;
 import pl.akmf.ksef.sdk.client.model.auth.AuthenticationChallengeResponse;
-import pl.akmf.ksef.sdk.client.model.auth.AuthenticationToken;
 import pl.akmf.ksef.sdk.client.model.auth.AuthenticationTokenRefreshResponse;
-import pl.akmf.ksef.sdk.client.model.auth.AuthenticationTokenStatus;
 import pl.akmf.ksef.sdk.client.model.auth.ContextIdentifier;
 import pl.akmf.ksef.sdk.client.model.auth.GenerateTokenResponse;
 import pl.akmf.ksef.sdk.client.model.auth.KsefTokenRequest;
 import pl.akmf.ksef.sdk.client.model.auth.SignatureResponse;
 import pl.akmf.ksef.sdk.client.model.auth.TokenPermissionType;
 import pl.akmf.ksef.sdk.client.model.permission.OperationResponse;
-import pl.akmf.ksef.sdk.client.model.permission.PermissionStatusInfo;
 import pl.akmf.ksef.sdk.client.model.permission.indirect.PermissionsIndirectEntityPersonByIdentifier;
 import pl.akmf.ksef.sdk.client.model.permission.indirect.PermissionsIndirectEntitySubjectDetails;
 import pl.akmf.ksef.sdk.client.model.permission.indirect.PermissionsIndirectEntitySubjectDetailsType;
@@ -39,12 +35,9 @@ import pl.akmf.ksef.sdk.client.model.permission.search.PersonPermissionQueryType
 import pl.akmf.ksef.sdk.client.model.permission.search.PersonPermissionsQueryRequest;
 import pl.akmf.ksef.sdk.client.model.permission.search.QueryPersonPermissionsResponse;
 import pl.akmf.ksef.sdk.client.model.session.EncryptionData;
-import pl.akmf.ksef.sdk.client.model.session.FormCode;
 import pl.akmf.ksef.sdk.client.model.session.SchemaVersion;
 import pl.akmf.ksef.sdk.client.model.session.SessionValue;
 import pl.akmf.ksef.sdk.client.model.session.SystemCode;
-import pl.akmf.ksef.sdk.client.model.session.online.OpenOnlineSessionRequest;
-import pl.akmf.ksef.sdk.client.model.session.online.OpenOnlineSessionResponse;
 import pl.akmf.ksef.sdk.configuration.BaseIntegrationTest;
 import pl.akmf.ksef.sdk.util.IdentifierGeneratorUtils;
 
@@ -56,6 +49,9 @@ import java.util.List;
 import static java.util.concurrent.TimeUnit.SECONDS;
 import static org.awaitility.Awaitility.await;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static pl.akmf.ksef.sdk.utls.PermissionTestUtils.isOperationFinished;
+import static pl.akmf.ksef.sdk.utls.SessionTestUtils.openOnlineSession;
+import static pl.akmf.ksef.sdk.utls.TokenTestUtils.isActiveToken;
 
 class RevokedPermissionsKsefTokenLifecycleIntegrationTests extends BaseIntegrationTest {
 
@@ -98,7 +94,7 @@ class RevokedPermissionsKsefTokenLifecycleIntegrationTests extends BaseIntegrati
         await().pollDelay(Duration.ZERO)
                 .atMost(30, SECONDS)
                 .pollInterval(1, SECONDS)
-                .until(() -> isOperationFinish(response.getReferenceNumber(), ownerAccessToken));
+                .until(() -> isOperationFinished(ksefClient, response.getReferenceNumber(), ownerAccessToken));
 
         // Pracownik uwierzytelnia się (certyfikatem) w kontekście właściciela - pierwsze logowanie,
         // potrzebne wyłącznie po to, by móc wygenerować sobie własny token KSeF
@@ -116,7 +112,7 @@ class RevokedPermissionsKsefTokenLifecycleIntegrationTests extends BaseIntegrati
         Awaitility.await().pollDelay(Duration.ZERO)
                 .atMost(10, SECONDS)
                 .pollInterval(1, SECONDS)
-                .until(() -> isActiveToken(ksefTokenResponse, employeeCertAccessToken));
+                .until(() -> isActiveToken(ksefClient, ksefTokenResponse, employeeCertAccessToken));
 
         // Pracownik uwierzytelnia się tokenem KSeF w kontekście właściciela - to ten dostęp będzie testowany
         AuthOperationStatusResponse employeeTokenAuth = authenticateWithKsefToken(ksefTokenResponse.getToken(), ownerNip);
@@ -130,14 +126,14 @@ class RevokedPermissionsKsefTokenLifecycleIntegrationTests extends BaseIntegrati
         EncryptionData encryptionData = cryptographyService.getEncryptionData();
 
         // Sanity check - dzięki nadanym uprawnieniom pracownik może otworzyć sesję interaktywną
-        String sessionReferenceNumberBeforeRevoke = openOnlineSession(encryptionData, SystemCode.FA_3, SchemaVersion.VERSION_1_0E, SessionValue.FA, employeeAccessToken);
+        String sessionReferenceNumberBeforeRevoke = openOnlineSession(ksefClient, encryptionData, SystemCode.FA_3, SchemaVersion.VERSION_1_0E, SessionValue.FA, employeeAccessToken);
         Assertions.assertNotNull(sessionReferenceNumberBeforeRevoke);
 
         // Właściciel odbiera pracownikowi wszystkie nadane uprawnienia
         revokeAllGrantedPermissions(ownerAccessToken);
 
         // Mimo odebrania uprawnień, dotychczas wydany access token nadal działa (uprawnienia "zamrożone" w tokenie)
-        String sessionWithStillValidTokenReferenceNumber = openOnlineSession(encryptionData, SystemCode.FA_3, SchemaVersion.VERSION_1_0E, SessionValue.FA, employeeAccessToken);
+        String sessionWithStillValidTokenReferenceNumber = openOnlineSession(ksefClient, encryptionData, SystemCode.FA_3, SchemaVersion.VERSION_1_0E, SessionValue.FA, employeeAccessToken);
         Assertions.assertNotNull(sessionWithStillValidTokenReferenceNumber);
 
         // Odświeżenie access tokena zwraca token, który nie ma już nadanych uprawnień
@@ -145,7 +141,7 @@ class RevokedPermissionsKsefTokenLifecycleIntegrationTests extends BaseIntegrati
         Assertions.assertNotNull(refreshedToken.getAccessToken());
 
         assertThrows(ApiException.class, () ->
-                openOnlineSession(encryptionData, SystemCode.FA_3, SchemaVersion.VERSION_1_0E, SessionValue.FA, refreshedToken.getAccessToken().getToken()));
+                openOnlineSession(ksefClient, encryptionData, SystemCode.FA_3, SchemaVersion.VERSION_1_0E, SessionValue.FA, refreshedToken.getAccessToken().getToken()));
 
         // Ponowne uwierzytelnienie od zera tym samym tokenem KSeF nie powiedzie się -
         // token nie ma już żadnych aktywnych uprawnień, więc uwierzytelnienie kończy się błędem już na tym etapie.
@@ -177,7 +173,7 @@ class RevokedPermissionsKsefTokenLifecycleIntegrationTests extends BaseIntegrati
             await().pollDelay(Duration.ZERO)
                     .atMost(30, SECONDS)
                     .pollInterval(2, SECONDS)
-                    .until(() -> isOperationFinish(revoke.getReferenceNumber(), ownerAccessToken));
+                    .until(() -> isOperationFinished(ksefClient, revoke.getReferenceNumber(), ownerAccessToken));
         }
     }
 
@@ -215,25 +211,4 @@ class RevokedPermissionsKsefTokenLifecycleIntegrationTests extends BaseIntegrati
         return tokenResponse;
     }
 
-    private Boolean isOperationFinish(String referenceNumber, String accessToken) throws ApiException {
-        PermissionStatusInfo operations = ksefClient.permissionOperationStatus(referenceNumber, accessToken);
-        return operations != null && operations.getStatus().getCode() == 200;
-    }
-
-    private Boolean isActiveToken(GenerateTokenResponse token, String accessToken) throws ApiException {
-        AuthenticationToken ksefToken = ksefClient.getKsefToken(token.getReferenceNumber(), accessToken);
-        return ksefToken != null && ksefToken.getStatus() == AuthenticationTokenStatus.ACTIVE;
-    }
-
-    private String openOnlineSession(EncryptionData encryptionData, SystemCode systemCode, SchemaVersion schemaVersion, SessionValue value, String accessToken) throws ApiException {
-        OpenOnlineSessionRequest request = new OpenOnlineSessionRequestBuilder()
-                .withFormCode(new FormCode(systemCode, schemaVersion, value))
-                .withEncryptionInfo(encryptionData.encryptionInfo())
-                .build();
-
-        OpenOnlineSessionResponse openOnlineSessionResponse = ksefClient.openOnlineSession(request, accessToken);
-        Assertions.assertNotNull(openOnlineSessionResponse);
-        Assertions.assertNotNull(openOnlineSessionResponse.getReferenceNumber());
-        return openOnlineSessionResponse.getReferenceNumber();
-    }
 }

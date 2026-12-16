@@ -6,7 +6,6 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
-import pl.akmf.ksef.sdk.api.builders.batch.OpenBatchSessionRequestBuilder;
 import pl.akmf.ksef.sdk.api.builders.session.OpenOnlineSessionRequestBuilder;
 import pl.akmf.ksef.sdk.api.builders.session.SendInvoiceOnlineSessionRequestBuilder;
 import pl.akmf.ksef.sdk.client.model.ApiException;
@@ -19,21 +18,16 @@ import pl.akmf.ksef.sdk.client.model.session.SessionInvoicesResponse;
 import pl.akmf.ksef.sdk.client.model.session.SessionStatusResponse;
 import pl.akmf.ksef.sdk.client.model.session.SessionValue;
 import pl.akmf.ksef.sdk.client.model.session.SystemCode;
-import pl.akmf.ksef.sdk.client.model.session.batch.BatchPartStreamSendingInfo;
-import pl.akmf.ksef.sdk.client.model.session.batch.CompressionType;
-import pl.akmf.ksef.sdk.client.model.session.batch.OpenBatchSessionRequest;
 import pl.akmf.ksef.sdk.client.model.session.batch.OpenBatchSessionResponse;
 import pl.akmf.ksef.sdk.client.model.session.online.OpenOnlineSessionRequest;
 import pl.akmf.ksef.sdk.client.model.session.online.OpenOnlineSessionResponse;
 import pl.akmf.ksef.sdk.client.model.session.online.SendInvoiceOnlineSessionRequest;
 import pl.akmf.ksef.sdk.client.model.session.online.SendInvoiceResponse;
-import pl.akmf.ksef.sdk.client.model.util.ZipInputStreamWithSize;
 import pl.akmf.ksef.sdk.configuration.BaseIntegrationTest;
-import pl.akmf.ksef.sdk.system.FilesUtil;
 import pl.akmf.ksef.sdk.util.IdentifierGeneratorUtils;
 
+import pl.akmf.ksef.sdk.utls.BatchTestUtils;
 import java.io.IOException;
-import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.LocalDate;
@@ -141,52 +135,12 @@ class DuplicateInvoiceIntegrationTest extends BaseIntegrationTest {
 
             invoicesInMemory.put("faktura_" + (i + 1) + ".xml", invoice.getBytes(StandardCharsets.UTF_8));
         }
-        ZipInputStreamWithSize zipInputStreamWithSize = FilesUtil.createZipInputStream(invoicesInMemory);
-        InputStream zipInputStream = zipInputStreamWithSize.getInputStream();
-        int zipLength = zipInputStreamWithSize.getZipLength();
-
-        // get ZIP metadata (before crypto)
-        FileMetadata zipMetadata = cryptographyService.getMetaData(zipInputStream);
-        zipInputStream.reset();
-
-        List<BatchPartStreamSendingInfo> encryptedStreamParts = FilesUtil.splitAndEncryptZipStream(zipInputStream, PART_QUANTITY, zipLength, encryptionData.cipherKey(),
-                encryptionData.cipherIv(), cryptographyService);
-
-        // Build request
-        OpenBatchSessionRequest request = buildOpenBatchSessionRequestForStream(zipMetadata, encryptedStreamParts, systemCode, encryptionData);
-
-        OpenBatchSessionResponse openBatchSessionResponse = ksefClient.openBatchSession(request, accessToken);
-        Assertions.assertNotNull(openBatchSessionResponse.getReferenceNumber());
-
-        ksefClient.sendBatchPartsWithStream(openBatchSessionResponse, encryptedStreamParts);
+        OpenBatchSessionResponse openBatchSessionResponse = BatchTestUtils.openBatchSessionAndSendStreamParts(ksefClient, cryptographyService,
+                systemCode, invoicesInMemory, PART_QUANTITY, encryptionData, accessToken);
 
         ksefClient.closeBatchSession(openBatchSessionResponse.getReferenceNumber(), accessToken);
 
         return openBatchSessionResponse.getReferenceNumber();
-    }
-
-    private OpenBatchSessionRequest buildOpenBatchSessionRequestForStream(FileMetadata zipMetadata,
-                                                                          List<BatchPartStreamSendingInfo> encryptedZipParts,
-                                                                          SystemCode systemCode,
-                                                                          EncryptionData encryptionData) {
-        OpenBatchSessionRequestBuilder builder = OpenBatchSessionRequestBuilder.create()
-                .withFormCode(systemCode, SchemaVersion.VERSION_1_0E, SessionValue.FA)
-                .withOfflineMode(false)
-                .withBatchFile(zipMetadata.getFileSize(), zipMetadata.getHashSHA(), CompressionType.Zip);
-
-        for (int i = 0; i < encryptedZipParts.size(); i++) {
-            BatchPartStreamSendingInfo part = encryptedZipParts.get(i);
-            builder = builder.addBatchFilePart(i + 1,
-                    part.getMetadata().getFileSize(), part.getMetadata().getHashSHA());
-        }
-
-        return builder.endBatchFile()
-                .withEncryption(
-                        encryptionData.encryptionInfo().getEncryptedSymmetricKey(),
-                        encryptionData.encryptionInfo().getInitializationVector(),
-                        encryptionData.encryptionInfo().getPublicKeyId()
-                )
-                .build();
     }
 
     private void checkSessionStatus(String sessionReferenceNumber, String accessToken, int expectedStatus, Integer expectedSuccessfulInvoice, Integer expectedFailedInvoice) {

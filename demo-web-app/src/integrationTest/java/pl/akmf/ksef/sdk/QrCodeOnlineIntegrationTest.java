@@ -3,34 +3,27 @@ package pl.akmf.ksef.sdk;
 import jakarta.xml.bind.JAXBException;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
-import pl.akmf.ksef.sdk.api.builders.session.OpenOnlineSessionRequestBuilder;
-import pl.akmf.ksef.sdk.api.builders.session.SendInvoiceOnlineSessionRequestBuilder;
 import pl.akmf.ksef.sdk.client.model.ApiException;
 import pl.akmf.ksef.sdk.client.model.session.EncryptionData;
-import pl.akmf.ksef.sdk.client.model.session.FileMetadata;
-import pl.akmf.ksef.sdk.client.model.session.FormCode;
 import pl.akmf.ksef.sdk.client.model.session.SchemaVersion;
 import pl.akmf.ksef.sdk.client.model.session.SessionInvoiceStatusResponse;
 import pl.akmf.ksef.sdk.client.model.session.SessionInvoicesResponse;
 import pl.akmf.ksef.sdk.client.model.session.SessionStatusResponse;
 import pl.akmf.ksef.sdk.client.model.session.SessionValue;
 import pl.akmf.ksef.sdk.client.model.session.SystemCode;
-import pl.akmf.ksef.sdk.client.model.session.online.OpenOnlineSessionRequest;
-import pl.akmf.ksef.sdk.client.model.session.online.OpenOnlineSessionResponse;
-import pl.akmf.ksef.sdk.client.model.session.online.SendInvoiceOnlineSessionRequest;
-import pl.akmf.ksef.sdk.client.model.session.online.SendInvoiceResponse;
 import pl.akmf.ksef.sdk.configuration.BaseIntegrationTest;
 import pl.akmf.ksef.sdk.util.IdentifierGeneratorUtils;
 
+import pl.akmf.ksef.sdk.utls.InvoiceTestUtils;
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.util.Base64;
-import java.util.UUID;
+import java.util.Map;
 
 import static java.util.concurrent.TimeUnit.SECONDS;
 import static org.awaitility.Awaitility.await;
+import static pl.akmf.ksef.sdk.utls.SessionTestUtils.openOnlineSession;
 
 class QrCodeOnlineIntegrationTest extends BaseIntegrationTest {
     private static final int SESSION_SUCCESSFUL_STATUS_CODE = 200;
@@ -61,7 +54,7 @@ class QrCodeOnlineIntegrationTest extends BaseIntegrationTest {
         EncryptionData encryptionData = cryptographyService.getEncryptionData();
 
         //Otwarcie sesji online z szyfrowaniem RSA.
-        String sessionReferenceNumber = openOnlineSession(encryptionData, SystemCode.FA_2, SchemaVersion.VERSION_1_0E, SessionValue.FA, accessToken);
+        String sessionReferenceNumber = openOnlineSession(ksefClient, encryptionData, SystemCode.FA_2, SchemaVersion.VERSION_1_0E, SessionValue.FA, accessToken);
 
         LocalDate invoicingDate = LocalDate.of(2025, 6, 15);
         //Utworzenie i wysłanie faktury FA(2)
@@ -75,7 +68,7 @@ class QrCodeOnlineIntegrationTest extends BaseIntegrationTest {
         Assertions.assertTrue(checkOnlineSessionStatus(sessionReferenceNumber, 100, accessToken));
 
         //Zamknięcie sesji online
-        closeOnlineSession(sessionReferenceNumber, accessToken);
+        ksefClient.closeOnlineSession(sessionReferenceNumber, accessToken);
 
         //Sprawdzenie statusu sesji, oczekiwanie na zakończenie przetwarzania faktur
         await().pollDelay(Duration.ZERO)
@@ -126,46 +119,10 @@ class QrCodeOnlineIntegrationTest extends BaseIntegrationTest {
         Assertions.assertNotNull(qrOnline);
     }
 
-    private String openOnlineSession(EncryptionData encryptionData, SystemCode systemCode, SchemaVersion schemaVersion, SessionValue value, String accessToken) throws ApiException {
-        OpenOnlineSessionRequest request = new OpenOnlineSessionRequestBuilder()
-                .withFormCode(new FormCode(systemCode, schemaVersion, value))
-                .withEncryptionInfo(encryptionData.encryptionInfo())
-                .build();
-
-        OpenOnlineSessionResponse openOnlineSessionResponse = ksefClient.openOnlineSession(request, accessToken);
-        Assertions.assertNotNull(openOnlineSessionResponse);
-        Assertions.assertNotNull(openOnlineSessionResponse.getReferenceNumber());
-        return openOnlineSessionResponse.getReferenceNumber();
-    }
-
     private String sendInvoiceOnlineSession(String nip, String sessionReferenceNumber, LocalDate invoicingDate, EncryptionData encryptionData,
                                             String path, String accessToken) throws IOException, ApiException {
-        String invoiceTemplate = new String(readBytesFromPath(path), StandardCharsets.UTF_8)
-                .replace("#nip#", nip)
-                .replace("#invoicing_date#", invoicingDate.format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd")))
-                .replace("#invoice_number#", UUID.randomUUID().toString());
-
-        byte[] invoice = invoiceTemplate.getBytes(StandardCharsets.UTF_8);
-
-        byte[] encryptedInvoice = cryptographyService.encryptBytesWithAES256(invoice,
-                encryptionData.cipherKey(),
-                encryptionData.cipherIv());
-
-        FileMetadata invoiceMetadata = cryptographyService.getMetaData(invoice);
-        FileMetadata encryptedInvoiceMetadata = cryptographyService.getMetaData(encryptedInvoice);
-
-        SendInvoiceOnlineSessionRequest sendInvoiceOnlineSessionRequest = new SendInvoiceOnlineSessionRequestBuilder()
-                .withInvoiceHash(invoiceMetadata.getHashSHA())
-                .withInvoiceSize(invoiceMetadata.getFileSize())
-                .withEncryptedInvoiceHash(encryptedInvoiceMetadata.getHashSHA())
-                .withEncryptedInvoiceSize(encryptedInvoiceMetadata.getFileSize())
-                .withEncryptedInvoiceContent(Base64.getEncoder().encodeToString(encryptedInvoice))
-                .build();
-
-        SendInvoiceResponse sendInvoiceResponse = ksefClient.onlineSessionSendInvoice(sessionReferenceNumber, sendInvoiceOnlineSessionRequest, accessToken);
-        Assertions.assertNotNull(sendInvoiceResponse);
-        Assertions.assertNotNull(sendInvoiceResponse.getReferenceNumber());
-        return sendInvoiceResponse.getReferenceNumber();
+        String invoice = InvoiceTestUtils.loadInvoiceTemplate(path, invoicingDate, Map.of("#nip#", nip));
+        return InvoiceTestUtils.sendInvoiceOnlineSession(ksefClient, cryptographyService, sessionReferenceNumber, encryptionData, invoice, accessToken).referenceNumber();
     }
 
     private boolean isInvoicesInSessionAdded(String sessionReferenceNumber, String accessToken) {
@@ -185,10 +142,6 @@ class QrCodeOnlineIntegrationTest extends BaseIntegrationTest {
 
     private SessionStatusResponse getSessionStatusResponse(String sessionReferenceNumber, String accessToken) throws ApiException {
         return ksefClient.getSessionStatus(sessionReferenceNumber, accessToken);
-    }
-
-    private void closeOnlineSession(String sessionReferenceNumber, String accessToken) throws ApiException {
-        ksefClient.closeOnlineSession(sessionReferenceNumber, accessToken);
     }
 
     private SessionInvoiceStatusResponse getSessionInvoiceStatus(String sessionReferenceNumber, String invoiceReferenceNumber, String accessToken) throws ApiException {

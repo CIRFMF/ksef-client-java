@@ -14,7 +14,7 @@ import com.fasterxml.jackson.annotation.JsonValue;
  */
 public enum EuEntityPermissionType {
 
-    INVOICE_WRITE("InvoiceWrite"), INVOICE_READ("InvoiceRead");
+    INVOICE_WRITE("InvoiceWrite"), INVOICE_READ("InvoiceRead"), COLLECTIVE_IDENTIFIER_MANAGE("CollectiveIdentifierManage");
 
     private final String value;
 

@@ -9,6 +9,13 @@ import java.time.OffsetDateTime;
  */
 public class QueryCertificatesRequest {
 
+    /** Typ identyfikatora kontekstu. */
+    private CertificateContextIdentifierType contextIdentifierType;
+
+    /** Prefiks identyfikatora kontekstu. Wymagany razem z typem. */
+    private String contextIdentifierValue;
+
+
     /**
      * Numer seryjny certyfikatu. Wyszukiwanie odbywa się na zasadzie dokładnego dopasowania (exact match).
      */
@@ -114,4 +121,21 @@ public class QueryCertificatesRequest {
     public void setExpiresAfter(OffsetDateTime expiresAfter) {
         this.expiresAfter = expiresAfter;
     }
+
+    public CertificateContextIdentifierType getContextIdentifierType() {
+        return contextIdentifierType;
+    }
+
+    public void setContextIdentifierType(CertificateContextIdentifierType contextIdentifierType) {
+        this.contextIdentifierType = contextIdentifierType;
+    }
+
+    public String getContextIdentifierValue() {
+        return contextIdentifierValue;
+    }
+
+    public void setContextIdentifierValue(String contextIdentifierValue) {
+        this.contextIdentifierValue = contextIdentifierValue;
+    }
+
 }

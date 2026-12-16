@@ -10,7 +10,7 @@ import java.util.List;
 public class CollectiveIdentifierInvoicesQueryRequest {
 
     /**
-     * Numery identyfikatorów zbiorczych. Maksymalna liczba to 10.
+     * Numery identyfikatorów zbiorczych. Dozwolona liczba: od 1 do 10.
      */
     private List<String> collectiveIdentifierNumbers;
 
@@ -22,14 +22,14 @@ public class CollectiveIdentifierInvoicesQueryRequest {
     }
 
     /**
-     * Numery identyfikatorów zbiorczych. Maksymalna liczba to 10.
+     * Numery identyfikatorów zbiorczych. Dozwolona liczba: od 1 do 10.
      */
     public List<String> getCollectiveIdentifierNumbers() {
         return collectiveIdentifierNumbers;
     }
 
     /**
-     * Numery identyfikatorów zbiorczych. Maksymalna liczba to 10.
+     * Numery identyfikatorów zbiorczych. Dozwolona liczba: od 1 do 10.
      */
     public void setCollectiveIdentifierNumbers(List<String> collectiveIdentifierNumbers) {
         this.collectiveIdentifierNumbers = collectiveIdentifierNumbers;

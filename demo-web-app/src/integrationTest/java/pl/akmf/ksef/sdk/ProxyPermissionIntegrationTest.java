@@ -7,7 +7,6 @@ import pl.akmf.ksef.sdk.api.builders.permission.entity.EntityAuthorizationPermis
 import pl.akmf.ksef.sdk.api.builders.permission.proxy.GrantAuthorizationPermissionsRequestBuilder;
 import pl.akmf.ksef.sdk.client.model.ApiException;
 import pl.akmf.ksef.sdk.client.model.permission.OperationResponse;
-import pl.akmf.ksef.sdk.client.model.permission.PermissionStatusInfo;
 import pl.akmf.ksef.sdk.client.model.permission.proxy.GrantAuthorizationPermissionsRequest;
 import pl.akmf.ksef.sdk.client.model.permission.proxy.SubjectIdentifier;
 import pl.akmf.ksef.sdk.client.model.permission.search.EntityAuthorizationGrant;
@@ -24,6 +23,8 @@ import java.util.List;
 
 import static java.util.concurrent.TimeUnit.SECONDS;
 import static org.awaitility.Awaitility.await;
+import static pl.akmf.ksef.sdk.utls.PermissionTestUtils.isOperationFinished;
+import static pl.akmf.ksef.sdk.utls.PermissionTestUtils.revokeAuthorizationsPermission;
 
 class ProxyPermissionIntegrationTest extends BaseIntegrationTest {
 
@@ -38,33 +39,19 @@ class ProxyPermissionIntegrationTest extends BaseIntegrationTest {
         await().pollDelay(Duration.ZERO)
                 .atMost(50, SECONDS)
                 .pollInterval(5, SECONDS)
-                .until(() -> isPermissionStatusReady(grantReferenceNumber, accessToken));
+                .until(() -> isOperationFinished(ksefClient, grantReferenceNumber, accessToken));
 
         List<String> permission = searchRole(1, accessToken);
 
         permission.forEach(e -> {
-            String revokeReferenceNumber = revokePermission(e, accessToken);
+            String revokeReferenceNumber = revokeAuthorizationsPermission(ksefClient, e, accessToken);
 
             await().pollDelay(Duration.ZERO)
                     .atMost(30, SECONDS)
                     .pollInterval(2, SECONDS)
-                    .until(() -> isPermissionStatusReady(revokeReferenceNumber, accessToken));
+                    .until(() -> isOperationFinished(ksefClient, revokeReferenceNumber, accessToken));
         });
         searchRole(0, accessToken);
-    }
-
-    private Boolean isPermissionStatusReady(String grantReferenceNumber, String accessToken) throws ApiException {
-        PermissionStatusInfo status = ksefClient.permissionOperationStatus(grantReferenceNumber, accessToken);
-        return status != null && status.getStatus().getCode() == 200;
-    }
-
-    private String revokePermission(String operationId, String accessToken) {
-        try {
-            return ksefClient.revokeAuthorizationsPermission(operationId, accessToken).getReferenceNumber();
-        } catch (ApiException e) {
-            Assertions.fail(e.getMessage());
-        }
-        return null;
     }
 
     private String grantPermission(String subjectNip, String accessToken) throws ApiException {

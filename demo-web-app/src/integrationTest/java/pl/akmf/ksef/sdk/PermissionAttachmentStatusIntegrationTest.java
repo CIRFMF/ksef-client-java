@@ -44,4 +44,20 @@ class PermissionAttachmentStatusIntegrationTest extends BaseIntegrationTest {
         Assertions.assertNotNull(response);
         Assertions.assertNotNull(response.getRevokedDate());
     }
+
+    @Test
+    void shouldRevokeAttachmentPermissionWithoutEndDate() throws Exception {
+        String nip = IdentifierGeneratorUtils.generateRandomNIP();
+        TestDataAttachmentRequest request = new TestDataAttachmentRequest();
+        request.setNip(nip);
+        ksefClient.addAttachmentPermissionTest(request);
+
+        String access = authWithCustomNip(nip, nip).accessToken();
+        Assertions.assertTrue(ksefClient.checkPermissionAttachmentInvoiceStatus(access).getIsAttachmentAllowed());
+
+        TestDataAttachmentRemoveRequest remove = new TestDataAttachmentRemoveRequest();
+        remove.setNip(nip);
+        ksefClient.removeAttachmentPermissionTest(remove);
+        Assertions.assertFalse(ksefClient.checkPermissionAttachmentInvoiceStatus(access).getIsAttachmentAllowed());
+    }
 }

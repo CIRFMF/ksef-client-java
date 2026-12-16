@@ -6,7 +6,6 @@ import org.junit.jupiter.api.Test;
 import pl.akmf.ksef.sdk.api.builders.invoices.InvoicesAsyncQueryFiltersBuilder;
 import pl.akmf.ksef.sdk.api.builders.permission.entity.EntityAuthorizationPermissionsQueryRequestBuilder;
 import pl.akmf.ksef.sdk.api.builders.permission.proxy.GrantAuthorizationPermissionsRequestBuilder;
-import pl.akmf.ksef.sdk.api.builders.session.OpenOnlineSessionRequestBuilder;
 import pl.akmf.ksef.sdk.api.builders.session.SendInvoiceOnlineSessionRequestBuilder;
 import pl.akmf.ksef.sdk.client.model.ApiException;
 import pl.akmf.ksef.sdk.client.model.invoice.InitAsyncInvoicesQueryResponse;
@@ -21,7 +20,6 @@ import pl.akmf.ksef.sdk.client.model.invoice.InvoiceQueryDateRange;
 import pl.akmf.ksef.sdk.client.model.invoice.InvoiceQueryDateType;
 import pl.akmf.ksef.sdk.client.model.invoice.InvoiceQuerySubjectType;
 import pl.akmf.ksef.sdk.client.model.permission.OperationResponse;
-import pl.akmf.ksef.sdk.client.model.permission.PermissionStatusInfo;
 import pl.akmf.ksef.sdk.client.model.permission.proxy.GrantAuthorizationPermissionsRequest;
 import pl.akmf.ksef.sdk.client.model.permission.proxy.SubjectIdentifier;
 import pl.akmf.ksef.sdk.client.model.permission.search.EntityAuthorizationGrant;
@@ -34,15 +32,11 @@ import pl.akmf.ksef.sdk.client.model.permission.search.QueryType;
 import pl.akmf.ksef.sdk.client.model.session.EncryptionData;
 import pl.akmf.ksef.sdk.client.model.session.EncryptionInfo;
 import pl.akmf.ksef.sdk.client.model.session.FileMetadata;
-import pl.akmf.ksef.sdk.client.model.session.FormCode;
 import pl.akmf.ksef.sdk.client.model.session.SchemaVersion;
-import pl.akmf.ksef.sdk.client.model.session.SessionInvoiceStatusResponse;
 import pl.akmf.ksef.sdk.client.model.session.SessionStatusResponse;
 import pl.akmf.ksef.sdk.client.model.session.SessionValue;
 import pl.akmf.ksef.sdk.client.model.session.SystemCode;
 import pl.akmf.ksef.sdk.client.model.session.batch.CompressionType;
-import pl.akmf.ksef.sdk.client.model.session.online.OpenOnlineSessionRequest;
-import pl.akmf.ksef.sdk.client.model.session.online.OpenOnlineSessionResponse;
 import pl.akmf.ksef.sdk.client.model.session.online.SendInvoiceOnlineSessionRequest;
 import pl.akmf.ksef.sdk.client.model.session.online.SendInvoiceResponse;
 import pl.akmf.ksef.sdk.client.model.testdata.SubjectTypeTestData;
@@ -59,11 +53,15 @@ import java.time.OffsetDateTime;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.UUID;
 
 import static java.util.concurrent.TimeUnit.SECONDS;
 import static org.awaitility.Awaitility.await;
+import static pl.akmf.ksef.sdk.utls.InvoiceTestUtils.isInvoiceFetched;
+import static pl.akmf.ksef.sdk.utls.PermissionTestUtils.isOperationFinished;
+import static pl.akmf.ksef.sdk.utls.PermissionTestUtils.revokeAuthorizationsPermission;
+import static pl.akmf.ksef.sdk.utls.SessionTestUtils.openOnlineSession;
+import static pl.akmf.ksef.sdk.utls.SessionTestUtils.waitForStoringInvoice;
 
 class RrInvoiceIntegrationTest extends BaseIntegrationTest {
 
@@ -120,7 +118,7 @@ class RrInvoiceIntegrationTest extends BaseIntegrationTest {
         encryptionData = cryptographyService.getEncryptionData();
 
         // Otwarcie sesji online z kodem systemu FA_RR
-        String sessionReferenceNumber = openOnlineSession(encryptionData, SystemCode.FA_RR, SchemaVersion.VERSION_1_1E, SessionValue.FA_RR, authorizedAccessToken);
+        String sessionReferenceNumber = openOnlineSession(ksefClient, encryptionData, SystemCode.FA_RR, SchemaVersion.VERSION_1_1E, SessionValue.FA_RR, authorizedAccessToken);
 
         // Wysłanie faktury FA-RR
         String invoiceReferenceNumber = sendRrInvoice(sessionReferenceNumber, encryptionData, grantorNip, authorizedNip, templateFileName, authorizedAccessToken);
@@ -134,27 +132,27 @@ class RrInvoiceIntegrationTest extends BaseIntegrationTest {
         await().pollDelay(Duration.ZERO)
                 .atMost(50, SECONDS)
                 .pollInterval(5, SECONDS)
-                .until(() -> waitForStoringInvoice(sessionReferenceNumber, invoiceReferenceNumber, authorizedAccessToken));
+                .until(() -> waitForStoringInvoice(ksefClient, sessionReferenceNumber, invoiceReferenceNumber, authorizedAccessToken));
 
         // Pobranie paczki faktur
         InvoiceExportStatus invoiceExportStatus = initExportAndFetchInvoiceExportStatus(authorizedAccessToken, encryptionData);
         downloadAndProcessPackage(invoiceExportStatus, 1, encryptionData);
 
         // Zamknięcie sesji online
-        closeSession(sessionReferenceNumber, authorizedAccessToken);
+        ksefClient.closeOnlineSession(sessionReferenceNumber, authorizedAccessToken);
 
         // Wyszukanie nadanego uprawnienia RRInvoicing
         List<String> permissionIds = searchRrPermissions(grantorNip, authorizedNip, 1, grantorAccessToken);
 
         // Odebranie uprawnienia RRInvoicing
         permissionIds.forEach(e -> {
-            String revokeReferenceNumber = revokePermission(e, grantorAccessToken);
+            String revokeReferenceNumber = revokeAuthorizationsPermission(ksefClient, e, grantorAccessToken);
 
             // Weryfikacja odebrania uprawnienia
             await().pollDelay(Duration.ZERO)
                     .atMost(30, SECONDS)
                     .pollInterval(2, SECONDS)
-                    .until(() -> isPermissionStatusReady(revokeReferenceNumber, grantorAccessToken));
+                    .until(() -> isOperationFinished(ksefClient, revokeReferenceNumber, grantorAccessToken));
         });
         searchRrPermissions(grantorNip, authorizedNip, 0, grantorAccessToken);
 
@@ -180,19 +178,7 @@ class RrInvoiceIntegrationTest extends BaseIntegrationTest {
         await().pollDelay(Duration.ZERO)
                 .atMost(10, SECONDS)
                 .pollInterval(5, SECONDS)
-                .until(() -> isPermissionStatusReady(grantOperation.getReferenceNumber(), grantorAccessToken));
-    }
-
-    private String openOnlineSession(EncryptionData encryptionData, SystemCode systemCode, SchemaVersion schemaVersion, SessionValue value, String accessToken) throws ApiException {
-        OpenOnlineSessionRequest request = new OpenOnlineSessionRequestBuilder()
-                .withFormCode(new FormCode(systemCode, schemaVersion, value))
-                .withEncryptionInfo(encryptionData.encryptionInfo())
-                .build();
-
-        OpenOnlineSessionResponse openOnlineSessionResponse = ksefClient.openOnlineSession(request, accessToken);
-        Assertions.assertNotNull(openOnlineSessionResponse);
-        Assertions.assertNotNull(openOnlineSessionResponse.getReferenceNumber());
-        return openOnlineSessionResponse.getReferenceNumber();
+                .until(() -> isOperationFinished(ksefClient, grantOperation.getReferenceNumber(), grantorAccessToken));
     }
 
     private String sendRrInvoice(String sessionReferenceNumber, EncryptionData encryptionData,
@@ -237,34 +223,6 @@ class RrInvoiceIntegrationTest extends BaseIntegrationTest {
         } catch (Exception e) {
             return false;
         }
-    }
-
-    private boolean waitForStoringInvoice(String sessionReferenceNumber, String invoiceReferenceNumber, String accessToken) {
-        try {
-            SessionInvoiceStatusResponse statusResponse = ksefClient.getSessionInvoiceStatus(sessionReferenceNumber, invoiceReferenceNumber, accessToken);
-            return Objects.nonNull(statusResponse.getPermanentStorageDate());
-        } catch (Exception e) {
-            Assertions.fail(e.getMessage());
-        }
-        return false;
-    }
-
-    private void closeSession(String sessionReferenceNumber, String accessToken) throws ApiException {
-        ksefClient.closeOnlineSession(sessionReferenceNumber, accessToken);
-    }
-
-    private Boolean isPermissionStatusReady(String grantReferenceNumber, String accessToken) throws ApiException {
-        PermissionStatusInfo status = ksefClient.permissionOperationStatus(grantReferenceNumber, accessToken);
-        return status != null && status.getStatus().getCode() == 200;
-    }
-
-    private String revokePermission(String operationId, String accessToken) {
-        try {
-            return ksefClient.revokeAuthorizationsPermission(operationId, accessToken).getReferenceNumber();
-        } catch (ApiException e) {
-            Assertions.fail(e.getMessage());
-        }
-        return null;
     }
 
     private List<String> searchRrPermissions(String grantorNip, String authorizedNip, int expectedPermissionCount, String accessToken) throws ApiException {
@@ -312,16 +270,9 @@ class RrInvoiceIntegrationTest extends BaseIntegrationTest {
         await().pollDelay(Duration.ZERO)
                 .atMost(45, SECONDS)
                 .pollInterval(1, SECONDS)
-                .until(() -> isInvoiceFetched(response.getReferenceNumber(), accessToken));
+                .until(() -> isInvoiceFetched(ksefClient, response.getReferenceNumber(), accessToken));
 
         return ksefClient.checkStatusAsyncQueryInvoice(response.getReferenceNumber(), accessToken);
-    }
-
-    private Boolean isInvoiceFetched(String referenceNumber, String accessToken) throws ApiException {
-        InvoiceExportStatus response = ksefClient.checkStatusAsyncQueryInvoice(referenceNumber, accessToken);
-
-        Assertions.assertNotNull(response);
-        return response.getStatus().getCode().equals(200);
     }
 
     private void downloadAndProcessPackage(InvoiceExportStatus invoiceExportStatus, int expectedInvoiceSize, EncryptionData encryptionData) throws IOException {

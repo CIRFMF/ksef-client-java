@@ -7,7 +7,6 @@ import pl.akmf.ksef.sdk.api.builders.permission.euentity.EuEntityPermissionsQuer
 import pl.akmf.ksef.sdk.api.builders.permission.euentity.GrantEUEntityPermissionsRequestBuilder;
 import pl.akmf.ksef.sdk.client.model.ApiException;
 import pl.akmf.ksef.sdk.client.model.permission.OperationResponse;
-import pl.akmf.ksef.sdk.client.model.permission.PermissionStatusInfo;
 import pl.akmf.ksef.sdk.client.model.permission.euentity.ContextIdentifier;
 import pl.akmf.ksef.sdk.client.model.permission.euentity.EuEntityPermissionsGrantRequest;
 import pl.akmf.ksef.sdk.client.model.permission.euentity.PermissionsEuEntityDetails;
@@ -33,6 +32,8 @@ import java.util.Locale;
 import static com.github.dockerjava.zerodep.shaded.org.apache.commons.codec.digest.MessageDigestAlgorithms.SHA_256;
 import static java.util.concurrent.TimeUnit.SECONDS;
 import static org.awaitility.Awaitility.await;
+import static pl.akmf.ksef.sdk.utls.PermissionTestUtils.isOperationFinishedOrFail;
+import static pl.akmf.ksef.sdk.utls.PermissionTestUtils.revokeCommonPermission;
 
 class EuEntityPermissionIntegrationTest extends BaseIntegrationTest {
 
@@ -49,22 +50,25 @@ class EuEntityPermissionIntegrationTest extends BaseIntegrationTest {
         await().pollDelay(Duration.ZERO)
                 .atMost(50, SECONDS)
                 .pollInterval(10, SECONDS)
-                .until(() -> isOperationFinish(grantReferenceNumber, accessToken));
+                .until(() -> isOperationFinishedOrFail(ksefClient, grantReferenceNumber, accessToken));
 
-        List<EuEntityPermission> permissions = checkPermission(euEntity, 4, accessToken);
+        List<EuEntityPermission> permissions = checkPermission(euEntity, 5, accessToken);
+
+        Assertions.assertTrue(permissions.stream()
+                .anyMatch(e -> e.getPermissionScope() == EuEntityPermissionsQueryPermissionType.COLLECTIVE_IDENTIFIER_MANAGE));
 
         EuEntityPermission invoiceWritePermission = permissions.stream()
                 .filter(e -> e.getPermissionScope() == EuEntityPermissionsQueryPermissionType.INVOICEWRITE)
                 .findFirst()
                 .orElseThrow();
-        String revokeReferenceNumber = revokePermission(invoiceWritePermission.getId(), accessToken);
+        String revokeReferenceNumber = revokeCommonPermission(ksefClient, invoiceWritePermission.getId(), accessToken);
 
         await().pollDelay(Duration.ZERO)
                 .atMost(30, SECONDS)
                 .pollInterval(2, SECONDS)
-                .until(() -> isOperationFinish(revokeReferenceNumber, accessToken));
+                .until(() -> isOperationFinishedOrFail(ksefClient, revokeReferenceNumber, accessToken));
 
-        checkPermission(euEntity, 3, accessToken);
+        checkPermission(euEntity, 4, accessToken);
     }
 
     private List<EuEntityPermission> checkPermission(String subjectContext, int expectedNumberOfPermissions, String accessToken) throws ApiException {
@@ -77,15 +81,6 @@ class EuEntityPermissionIntegrationTest extends BaseIntegrationTest {
         Assertions.assertEquals(expectedNumberOfPermissions, response.getPermissions().size());
 
         return response.getPermissions();
-    }
-
-    private String revokePermission(String operationId, String accessToken) {
-        try {
-            return ksefClient.revokeCommonPermission(operationId, accessToken).getReferenceNumber();
-        } catch (ApiException e) {
-            Assertions.fail(e.getMessage());
-        }
-        return null;
     }
 
     private String grantEuEntityPermission(String euEntity, String nipVatUe, String accessToken) throws ApiException {
@@ -114,14 +109,6 @@ class EuEntityPermissionIntegrationTest extends BaseIntegrationTest {
         Assertions.assertNotNull(response);
 
         return response.getReferenceNumber();
-    }
-
-    private Boolean isOperationFinish(String referenceNumber, String accessToken) throws ApiException {
-        PermissionStatusInfo operations = ksefClient.permissionOperationStatus(referenceNumber, accessToken);
-        if (operations != null && operations.getStatus().getCode() >= 400) {
-            throw new RuntimeException("Could not finish operation: " + operations.getStatus().getDescription());
-        }
-        return operations != null && operations.getStatus().getCode() == 200;
     }
 
     public static String toSha256(String input) {

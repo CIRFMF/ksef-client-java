@@ -5,8 +5,6 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import pl.akmf.ksef.sdk.api.builders.invoices.InvoiceQueryFiltersBuilder;
 import pl.akmf.ksef.sdk.api.builders.permission.proxy.GrantAuthorizationPermissionsRequestBuilder;
-import pl.akmf.ksef.sdk.api.builders.session.OpenOnlineSessionRequestBuilder;
-import pl.akmf.ksef.sdk.api.builders.session.SendInvoiceOnlineSessionRequestBuilder;
 import pl.akmf.ksef.sdk.client.model.ApiException;
 import pl.akmf.ksef.sdk.client.model.invoice.InvoiceQueryDateRange;
 import pl.akmf.ksef.sdk.client.model.invoice.InvoiceQueryDateType;
@@ -14,35 +12,29 @@ import pl.akmf.ksef.sdk.client.model.invoice.InvoiceQueryFilters;
 import pl.akmf.ksef.sdk.client.model.invoice.InvoiceQuerySubjectType;
 import pl.akmf.ksef.sdk.client.model.invoice.QueryInvoiceMetadataResponse;
 import pl.akmf.ksef.sdk.client.model.permission.OperationResponse;
-import pl.akmf.ksef.sdk.client.model.permission.PermissionStatusInfo;
 import pl.akmf.ksef.sdk.client.model.permission.proxy.GrantAuthorizationPermissionsRequest;
 import pl.akmf.ksef.sdk.client.model.permission.proxy.SubjectIdentifier;
 import pl.akmf.ksef.sdk.client.model.permission.search.InvoicePermissionType;
 import pl.akmf.ksef.sdk.client.model.session.EncryptionData;
-import pl.akmf.ksef.sdk.client.model.session.FileMetadata;
-import pl.akmf.ksef.sdk.client.model.session.FormCode;
 import pl.akmf.ksef.sdk.client.model.session.SchemaVersion;
-import pl.akmf.ksef.sdk.client.model.session.SessionStatusResponse;
 import pl.akmf.ksef.sdk.client.model.session.SessionValue;
 import pl.akmf.ksef.sdk.client.model.session.SystemCode;
-import pl.akmf.ksef.sdk.client.model.session.online.OpenOnlineSessionRequest;
-import pl.akmf.ksef.sdk.client.model.session.online.OpenOnlineSessionResponse;
-import pl.akmf.ksef.sdk.client.model.session.online.SendInvoiceOnlineSessionRequest;
-import pl.akmf.ksef.sdk.client.model.session.online.SendInvoiceResponse;
 import pl.akmf.ksef.sdk.client.model.util.SortOrder;
 import pl.akmf.ksef.sdk.configuration.BaseIntegrationTest;
 import pl.akmf.ksef.sdk.util.IdentifierGeneratorUtils;
 
+import pl.akmf.ksef.sdk.utls.InvoiceTestUtils;
+import pl.akmf.ksef.sdk.utls.SessionTestUtils;
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
-import java.util.Base64;
-import java.util.UUID;
+import java.util.Map;
 
 import static java.util.concurrent.TimeUnit.SECONDS;
 import static org.awaitility.Awaitility.await;
+import static pl.akmf.ksef.sdk.utls.PermissionTestUtils.isOperationFinished;
+import static pl.akmf.ksef.sdk.utls.SessionTestUtils.isInvoicesInSessionProcessed;
 
 class SelfInvoicingIntegrationTest extends BaseIntegrationTest {
 
@@ -71,7 +63,7 @@ class SelfInvoicingIntegrationTest extends BaseIntegrationTest {
         await().pollDelay(Duration.ZERO)
                 .atMost(50, SECONDS)
                 .pollInterval(5, SECONDS)
-                .until(() -> isInvoicesInSessionProcessed(sessionReferenceNumber, selfInvoicingAccessToken));
+                .until(() -> isInvoicesInSessionProcessed(ksefClient, sessionReferenceNumber, selfInvoicingAccessToken));
 
         //check if invoice is found by original seller
         InvoiceQueryFilters request = new InvoiceQueryFiltersBuilder()
@@ -85,48 +77,9 @@ class SelfInvoicingIntegrationTest extends BaseIntegrationTest {
         Assertions.assertEquals(1, response.getInvoices().size());
     }
 
-    private boolean isInvoicesInSessionProcessed(String sessionReferenceNumber, String accessToken) {
-        try {
-            SessionStatusResponse statusResponse = ksefClient.getSessionStatus(sessionReferenceNumber, accessToken);
-            return statusResponse != null &&
-                    statusResponse.getSuccessfulInvoiceCount() != null &&
-                    statusResponse.getSuccessfulInvoiceCount() > 0;
-        } catch (Exception e) {
-            Assertions.fail(e.getMessage());
-        }
-        return false;
-    }
-
     private String sendInvoiceOnlineSession(String contextNip, String selfInvoicingNip, String sessionReferenceNumber, EncryptionData encryptionData, String accessToken) throws IOException, ApiException {
-        String invoiceTemplate = new String(readBytesFromPath("/xml/invoices/sample/invoice_template_v3_self_invoicing.xml"), StandardCharsets.UTF_8)
-                .replace("#nip#", contextNip)
-                .replace("#selfInvocingNip#", selfInvoicingNip)
-                .replace("#invoicing_date#",
-                        LocalDate.of(2025, 9, 15).format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd")))
-                .replace("#invoice_number#", UUID.randomUUID().toString());
-
-        byte[] invoice = invoiceTemplate.getBytes(StandardCharsets.UTF_8);
-
-        byte[] encryptedInvoice = cryptographyService.encryptBytesWithAES256(invoice,
-                encryptionData.cipherKey(),
-                encryptionData.cipherIv());
-
-        FileMetadata invoiceMetadata = cryptographyService.getMetaData(invoice);
-        FileMetadata encryptedInvoiceMetadata = cryptographyService.getMetaData(encryptedInvoice);
-
-        SendInvoiceOnlineSessionRequest sendInvoiceOnlineSessionRequest = new SendInvoiceOnlineSessionRequestBuilder()
-                .withInvoiceHash(invoiceMetadata.getHashSHA())
-                .withInvoiceSize(invoiceMetadata.getFileSize())
-                .withEncryptedInvoiceHash(encryptedInvoiceMetadata.getHashSHA())
-                .withEncryptedInvoiceSize(encryptedInvoiceMetadata.getFileSize())
-                .withEncryptedInvoiceContent(Base64.getEncoder().encodeToString(encryptedInvoice))
-                .build();
-
-        SendInvoiceResponse sendInvoiceResponse = ksefClient.onlineSessionSendInvoice(sessionReferenceNumber, sendInvoiceOnlineSessionRequest, accessToken);
-        Assertions.assertNotNull(sendInvoiceResponse);
-        Assertions.assertNotNull(sendInvoiceResponse.getReferenceNumber());
-
-        return sendInvoiceResponse.getReferenceNumber();
+        String invoice = InvoiceTestUtils.loadInvoiceTemplate("/xml/invoices/sample/invoice_template_v3_self_invoicing.xml", LocalDate.of(2025, 9, 15), Map.of("#nip#", contextNip, "#selfInvocingNip#", selfInvoicingNip));
+        return InvoiceTestUtils.sendInvoiceOnlineSession(ksefClient, cryptographyService, sessionReferenceNumber, encryptionData, invoice, accessToken).referenceNumber();
     }
 
     private void grantSelfInvoicingPermission(String subjectNip, String accessToken) throws ApiException {
@@ -146,21 +99,11 @@ class SelfInvoicingIntegrationTest extends BaseIntegrationTest {
         await().pollDelay(Duration.ZERO)
                 .atMost(15, SECONDS)
                 .pollInterval(1, SECONDS)
-                .until(() -> isOperationFinish(response.getReferenceNumber(), accessToken));
-    }
-
-    private Boolean isOperationFinish(String referenceNumber, String accessToken) throws ApiException {
-        PermissionStatusInfo operations = ksefClient.permissionOperationStatus(referenceNumber, accessToken);
-        return operations != null && operations.getStatus().getCode() == 200;
+                .until(() -> isOperationFinished(ksefClient, response.getReferenceNumber(), accessToken));
     }
 
     private String openOnlineSession(EncryptionData encryptionData, String accessToken) throws ApiException {
-        OpenOnlineSessionRequest request = new OpenOnlineSessionRequestBuilder()
-                .withFormCode(new FormCode(SystemCode.FA_3, SchemaVersion.VERSION_1_0E, SessionValue.FA))
-                .withEncryptionInfo(encryptionData.encryptionInfo())
-                .build();
-
-        OpenOnlineSessionResponse openOnlineSessionResponse = ksefClient.openOnlineSession(request, accessToken);
-        return openOnlineSessionResponse.getReferenceNumber();
+        return SessionTestUtils.openOnlineSession(ksefClient, encryptionData, SystemCode.FA_3, SchemaVersion.VERSION_1_0E,
+                SessionValue.FA, accessToken);
     }
 }

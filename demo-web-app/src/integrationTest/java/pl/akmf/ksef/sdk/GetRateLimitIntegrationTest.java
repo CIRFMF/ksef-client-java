@@ -28,6 +28,7 @@ import pl.akmf.ksef.sdk.client.model.limit.InvoiceStatusRateLimit;
 import pl.akmf.ksef.sdk.client.model.limit.OnlineSessionLimit;
 import pl.akmf.ksef.sdk.client.model.limit.OnlineSessionRateLimit;
 import pl.akmf.ksef.sdk.client.model.limit.OtherRateLimit;
+import pl.akmf.ksef.sdk.client.model.limit.RateLimitBase;
 import pl.akmf.ksef.sdk.client.model.limit.SessionInvoiceListRateLimit;
 import pl.akmf.ksef.sdk.client.model.limit.SessionListRateLimit;
 import pl.akmf.ksef.sdk.client.model.limit.SessionMiscRateLimits;
@@ -277,19 +278,19 @@ class GetRateLimitIntegrationTest extends BaseIntegrationTest {
     // zwraca nowy obiekt z bezpiecznie zmodyfikowanymi limitami.
     private ApiRateLimitsChangeRequest cloneAndModifyWithinBounds(EffectiveApiRateLimits source, int delta) {
         return new ApiRateLimitsChangeRequest(
-                modifyWithinBounds(source.getOnlineSession(), delta, onlineSessionMax),
-                modifyWithinBounds(source.getBatchSession(), delta, batchSessionMax),
-                modifyWithinBounds(source.getInvoiceSend(), delta, invoiceSendMax),
-                modifyWithinBounds(source.getInvoiceStatus(), delta, invoiceStatusMax),
-                modifyWithinBounds(source.getSessionList(), delta, sessionListMax),
-                modifyWithinBounds(source.getSessionInvoiceList(), delta, sessionInvoiceListMax),
-                modifyWithinBounds(source.getSessionMisc(), delta, sessionMiscMax),
-                modifyWithinBounds(source.getInvoiceMetadata(), delta, invoiceMetadataMax),
-                modifyWithinBounds(source.getInvoiceExport(), delta, invoiceExportMax),
+                modifyWithinBounds(source.getOnlineSession(), delta, onlineSessionMax, OnlineSessionRateLimit::new),
+                modifyWithinBounds(source.getBatchSession(), delta, batchSessionMax, BatchSessionRateLimit::new),
+                modifyWithinBounds(source.getInvoiceSend(), delta, invoiceSendMax, InvoiceSendRateLimit::new),
+                modifyWithinBounds(source.getInvoiceStatus(), delta, invoiceStatusMax, InvoiceStatusRateLimit::new),
+                modifyWithinBounds(source.getSessionList(), delta, sessionListMax, SessionListRateLimit::new),
+                modifyWithinBounds(source.getSessionInvoiceList(), delta, sessionInvoiceListMax, SessionInvoiceListRateLimit::new),
+                modifyWithinBounds(source.getSessionMisc(), delta, sessionMiscMax, SessionMiscRateLimits::new),
+                modifyWithinBounds(source.getInvoiceMetadata(), delta, invoiceMetadataMax, InvoiceMetadataRateLimit::new),
+                modifyWithinBounds(source.getInvoiceExport(), delta, invoiceExportMax, InvoiceExportRateLimit::new),
                 source.getInvoiceStatusExport(),
-                modifyWithinBounds(source.getInvoiceDownload(), delta, invoiceDownloadMax),
-                modifyWithinBounds(source.getOther(), delta, otherMax),
-                modifyWithinBounds(source.getCollectiveIdentifier(), delta, collectiveIdentifierMax)
+                modifyWithinBounds(source.getInvoiceDownload(), delta, invoiceDownloadMax, InvoiceDownloadRateLimit::new),
+                modifyWithinBounds(source.getOther(), delta, otherMax, OtherRateLimit::new),
+                modifyWithinBounds(source.getCollectiveIdentifier(), delta, collectiveIdentifierMax, CollectiveIdentifierRateLimit::new)
         );
     }
 
@@ -299,148 +300,22 @@ class GetRateLimitIntegrationTest extends BaseIntegrationTest {
     // delta - Wartość inkrementacji/dekrementacji.
     // max - Maksymalne dopuszczalne wartości dla kategorii.
     // zwraca nowe wartości limitów w granicach.
-    private OnlineSessionRateLimit modifyWithinBounds(OnlineSessionRateLimit values, int delta, RateMax max) {
+    private <T extends RateLimitBase> T modifyWithinBounds(T values, int delta, RateMax max, RateLimitFactory<T> factory) {
         if (values == null) {
             return null;
         }
 
-        return new OnlineSessionRateLimit(
+        return factory.create(
                 adjust(values.getPerSecond(), delta, minApiRateLimit, max.perSecond),
                 adjust(values.getPerMinute(), delta, minApiRateLimit, max.perMinute),
                 adjust(values.getPerHour(), delta, minApiRateLimit, max.perHour)
         );
     }
 
-    private BatchSessionRateLimit modifyWithinBounds(BatchSessionRateLimit values, int delta, RateMax max) {
-        if (values == null) {
-            return null;
-        }
-
-        return new BatchSessionRateLimit(
-                adjust(values.getPerSecond(), delta, minApiRateLimit, max.perSecond),
-                adjust(values.getPerMinute(), delta, minApiRateLimit, max.perMinute),
-                adjust(values.getPerHour(), delta, minApiRateLimit, max.perHour)
-        );
-    }
-
-    private InvoiceSendRateLimit modifyWithinBounds(InvoiceSendRateLimit values, int delta, RateMax max) {
-        if (values == null) {
-            return null;
-        }
-
-        return new InvoiceSendRateLimit(
-                adjust(values.getPerSecond(), delta, minApiRateLimit, max.perSecond),
-                adjust(values.getPerMinute(), delta, minApiRateLimit, max.perMinute),
-                adjust(values.getPerHour(), delta, minApiRateLimit, max.perHour)
-        );
-    }
-
-    private InvoiceStatusRateLimit modifyWithinBounds(InvoiceStatusRateLimit values, int delta, RateMax max) {
-        if (values == null) {
-            return null;
-        }
-
-        return new InvoiceStatusRateLimit(
-                adjust(values.getPerSecond(), delta, minApiRateLimit, max.perSecond),
-                adjust(values.getPerMinute(), delta, minApiRateLimit, max.perMinute),
-                adjust(values.getPerHour(), delta, minApiRateLimit, max.perHour)
-        );
-    }
-
-    private SessionListRateLimit modifyWithinBounds(SessionListRateLimit values, int delta, RateMax max) {
-        if (values == null) {
-            return null;
-        }
-
-        return new SessionListRateLimit(
-                adjust(values.getPerSecond(), delta, minApiRateLimit, max.perSecond),
-                adjust(values.getPerMinute(), delta, minApiRateLimit, max.perMinute),
-                adjust(values.getPerHour(), delta, minApiRateLimit, max.perHour)
-        );
-    }
-
-    private SessionInvoiceListRateLimit modifyWithinBounds(SessionInvoiceListRateLimit values, int delta, RateMax max) {
-        if (values == null) {
-            return null;
-        }
-
-        return new SessionInvoiceListRateLimit(
-                adjust(values.getPerSecond(), delta, minApiRateLimit, max.perSecond),
-                adjust(values.getPerMinute(), delta, minApiRateLimit, max.perMinute),
-                adjust(values.getPerHour(), delta, minApiRateLimit, max.perHour)
-        );
-    }
-
-    private SessionMiscRateLimits modifyWithinBounds(SessionMiscRateLimits values, int delta, RateMax max) {
-        if (values == null) {
-            return null;
-        }
-
-        return new SessionMiscRateLimits(
-                adjust(values.getPerSecond(), delta, minApiRateLimit, max.perSecond),
-                adjust(values.getPerMinute(), delta, minApiRateLimit, max.perMinute),
-                adjust(values.getPerHour(), delta, minApiRateLimit, max.perHour)
-        );
-    }
-
-    private InvoiceMetadataRateLimit modifyWithinBounds(InvoiceMetadataRateLimit values, int delta, RateMax max) {
-        if (values == null) {
-            return null;
-        }
-
-        return new InvoiceMetadataRateLimit(
-                adjust(values.getPerSecond(), delta, minApiRateLimit, max.perSecond),
-                adjust(values.getPerMinute(), delta, minApiRateLimit, max.perMinute),
-                adjust(values.getPerHour(), delta, minApiRateLimit, max.perHour)
-        );
-    }
-
-    private InvoiceExportRateLimit modifyWithinBounds(InvoiceExportRateLimit values, int delta, RateMax max) {
-        if (values == null) {
-            return null;
-        }
-
-        return new InvoiceExportRateLimit(
-                adjust(values.getPerSecond(), delta, minApiRateLimit, max.perSecond),
-                adjust(values.getPerMinute(), delta, minApiRateLimit, max.perMinute),
-                adjust(values.getPerHour(), delta, minApiRateLimit, max.perHour)
-        );
-    }
-
-    private InvoiceDownloadRateLimit modifyWithinBounds(InvoiceDownloadRateLimit values, int delta, RateMax max) {
-        if (values == null) {
-            return null;
-        }
-
-        return new InvoiceDownloadRateLimit(
-                adjust(values.getPerSecond(), delta, minApiRateLimit, max.perSecond),
-                adjust(values.getPerMinute(), delta, minApiRateLimit, max.perMinute),
-                adjust(values.getPerHour(), delta, minApiRateLimit, max.perHour)
-        );
-    }
-
-    private OtherRateLimit modifyWithinBounds(OtherRateLimit values, int delta, RateMax max) {
-        if (values == null) {
-            return null;
-        }
-
-        return new OtherRateLimit(
-                adjust(values.getPerSecond(), delta, minApiRateLimit, max.perSecond),
-                adjust(values.getPerMinute(), delta, minApiRateLimit, max.perMinute),
-                adjust(values.getPerHour(), delta, minApiRateLimit, max.perHour)
-        );
-    }
-
-    private CollectiveIdentifierRateLimit modifyWithinBounds(CollectiveIdentifierRateLimit values, int delta, RateMax max) {
-        if (values == null) {
-            return null;
-        }
-
-        return new CollectiveIdentifierRateLimit(
-                adjust(values.getPerSecond(), delta, minApiRateLimit, max.perSecond),
-                adjust(values.getPerMinute(), delta, minApiRateLimit, max.perMinute),
-                adjust(values.getPerHour(), delta, minApiRateLimit, max.perHour)
-        );
+    /** Tworzy obiekt limitów (wszystkie typy limitów mają konstruktor (perSecond, perMinute, perHour)). */
+    @FunctionalInterface
+    private interface RateLimitFactory<T extends RateLimitBase> {
+        T create(int perSecond, int perMinute, int perHour);
     }
 
     // Zwraca nową wartość po dodaniu lub odjęciu delta tak, aby nie przekroczyć min/max.

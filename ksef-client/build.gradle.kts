@@ -4,7 +4,7 @@ plugins {
 }
 
 
-val appVersion = "3.0.29"
+val appVersion = "3.0.31"
 val artifactName = "ksef-client"
 
 val githubRepositoryToken = "token"

@@ -78,6 +78,12 @@ public final class RegexPatterns {
     public static final Regex Ip4MaskPattern = new Regex("^((25[0-5]|(2[0-4]|1\\d|[1-9]|)\\d)\\.?\\b){4}\\/(0|[1-9]|1[0-9]|2[0-9]|3[0-2])$") {
     };
 
+    public static final Regex TokenPattern = new Regex("^((?:20[2-9][0-9]|2[1-9][0-9]{2}|[3-9][0-9]{3})(?:0[1-9]|1[0-2])(?:0[1-9]|[1-2][0-9]|3[0-1])-EC-[0-9A-F]{10}-[0-9A-F]{10}-[0-9A-F]{2})\\|(nip-[0-9]{10}|internalid-[0-9]{10}-[0-9]{5})(?:\\|exp-([0-9]{8}))?((?:\\|[a-z][a-z0-9]*-[!-\\{\\}~]+)*)\\|[0-9a-f]{64}$") {
+    };
+
+    public static final Regex SignedUrlPattern = new Regex("^[A-Za-z0-9_%-]+$") {
+    };
+
     public static final Regex Sha256Base64Pattern = new Regex("^[A-Za-z0-9+/]{43}=$") {
     };
 }
